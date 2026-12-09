@@ -1,4 +1,4 @@
-const CACHE_VERSION = 'batchqr-web-v1.2.5-1';
+const CACHE_VERSION = 'batchqr-web-v1.2.5-2';
 const STATIC_CACHE = `${CACHE_VERSION}-static`;
 
 const PRECACHE_URLS = [
@@ -6,6 +6,7 @@ const PRECACHE_URLS = [
   './index.html',
   './manifest.json',
   './config.json',
+  './icons/icon.svg',
   './icons/icon-180.png',
   './icons/icon-192.png',
   './icons/icon-512.png'
