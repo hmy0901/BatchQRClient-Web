@@ -1,5 +1,7 @@
 import {
   DEFAULT_API_CONFIG,
+  DEFAULT_PRIVATE_CONFIG_PATH,
+  DEFAULT_PRIVATE_CONFIG_REPO,
   DEFAULT_PWA_SETTINGS,
   DEFAULT_UPDATE_CONFIG,
   FALLBACK_CORS_PROXY_URL
@@ -21,6 +23,8 @@ const LS_KEYS = {
   PWA_SETTINGS: 'bqr_pwa_settings_json',
   SUBADMIN_CRED: 'bqr_subadmin_cred_json',
   SYNCED_HUB: 'bqr_synced_gist_hub_json',
+  API_CONFIG_REPO: 'bqr_api_config_repo',
+  API_CONFIG_PATH: 'bqr_api_config_path',
   API_READONLY_TOKEN: 'bqr_api_readonly_token',
   MY_SHARE_IDS: 'bqr_my_share_ids_json'
 };
@@ -372,7 +376,23 @@ export function saveSyncedGistHub(gistId, gistToken) {
   }
 }
 
-// --- Single-Repo Read-Only API Sync Token (received via BQR2/BQR2A/BQRS or set by Master Admin) ---
+// --- Single-Repo Read-Only API Sync Source (received via BQR2/BQR2A/BQRS or set by Master Admin) ---
+
+export function loadPrivateConfigRepo() {
+  return (lsGet(LS_KEYS.API_CONFIG_REPO) || '').trim().replace(/^\/+|\/+$/g, '') || DEFAULT_PRIVATE_CONFIG_REPO;
+}
+
+export function loadPrivateConfigPath() {
+  return (lsGet(LS_KEYS.API_CONFIG_PATH) || '').trim().replace(/^\/+/, '') || DEFAULT_PRIVATE_CONFIG_PATH;
+}
+
+export function savePrivateConfigRepo(repo, path = DEFAULT_PRIVATE_CONFIG_PATH) {
+  const cleanRepo = String(repo || '').trim().replace(/^\/+|\/+$/g, '') || DEFAULT_PRIVATE_CONFIG_REPO;
+  const cleanPath = String(path || '').trim().replace(/^\/+/, '') || DEFAULT_PRIVATE_CONFIG_PATH;
+  lsSet(LS_KEYS.API_CONFIG_REPO, cleanRepo);
+  lsSet(LS_KEYS.API_CONFIG_PATH, cleanPath);
+  return { configRepo: cleanRepo, configPath: cleanPath };
+}
 
 export function loadApiReadOnlyToken() {
   return (lsGet(LS_KEYS.API_READONLY_TOKEN) || '').trim();
@@ -386,6 +406,70 @@ export function saveApiReadOnlyToken(token) {
     lsRemove(LS_KEYS.API_READONLY_TOKEN);
   }
   return clean;
+}
+
+// --- Master Admin Hub & API Read-Only Credentials Backup Export/Import (100% compatible with Android HubConfigBackup) ---
+
+export function exportHubCredentialsJson() {
+  const updateCfg = loadUpdateConfig();
+  const synced = loadSyncedGistHub();
+  const gistId = String(updateCfg.gistId || '').trim() || synced.gistId;
+  const gistToken = String(updateCfg.gistToken || '').trim() || synced.gistToken;
+  const configRepo = String(updateCfg.configRepo || '').trim() || loadPrivateConfigRepo();
+  const configPath = loadPrivateConfigPath();
+  const readToken = String(updateCfg.apiReadOnlyToken || '').trim() || loadApiReadOnlyToken();
+
+  return JSON.stringify(
+    {
+      schemaVersion: 1,
+      exportedAt: Date.now(),
+      gistId,
+      gistToken,
+      configRepo,
+      configPath,
+      configReadToken: readToken,
+      apiReadOnlyToken: readToken
+    },
+    null,
+    2
+  );
+}
+
+export function importHubCredentialsJson(rawJson) {
+  const trimmed = String(rawJson || '').trim();
+  if (!trimmed) {
+    throw new Error('JSON 內容不可為空');
+  }
+  const obj = JSON.parse(trimmed);
+  if (!obj || typeof obj !== 'object') {
+    throw new Error('JSON 格式無效');
+  }
+  const knownKeys = ['gistId', 'gistToken', 'configRepo', 'configPath', 'configReadToken', 'apiReadOnlyToken'];
+  if (!knownKeys.some((k) => k in obj)) {
+    throw new Error('JSON 中找不到任何中樞或 API 唯讀同步憑證欄位（gistId / gistToken / apiReadOnlyToken / configReadToken）');
+  }
+
+  const gistId = String(obj.gistId || '').trim();
+  const gistToken = String(obj.gistToken || '').trim();
+  const configRepo = String(obj.configRepo || '').trim().replace(/^\/+|\/+$/g, '') || DEFAULT_PRIVATE_CONFIG_REPO;
+  const configPath = String(obj.configPath || '').trim().replace(/^\/+/, '') || DEFAULT_PRIVATE_CONFIG_PATH;
+  const apiReadOnlyToken = String(obj.apiReadOnlyToken || obj.configReadToken || '').trim();
+
+  const currentUpdate = loadUpdateConfig();
+  saveUpdateConfig({
+    ...currentUpdate,
+    gistId,
+    gistToken,
+    configRepo,
+    apiReadOnlyToken
+  });
+  if (gistId && gistToken) {
+    saveSyncedGistHub(gistId, gistToken);
+  }
+  savePrivateConfigRepo(configRepo, configPath);
+  saveApiReadOnlyToken(apiReadOnlyToken);
+
+  return { gistId, gistToken, configRepo, configPath, apiReadOnlyToken };
 }
 
 // --- My Issued Share IDs ---

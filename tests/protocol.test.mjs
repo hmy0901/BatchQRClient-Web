@@ -40,20 +40,33 @@ test('BQR1 / BQR2 / BQR2A binding handshake matches Android v1.2.2 signatures', 
   // Tampered BQR1 must fail
   assert.equal(await parseBindingRequest(bqr1.slice(0, -1) + '0'), null);
 
-  // Master approval BQR2 with embedded Secret Gist Hub + API Read-Only Token (7-part)
-  const bqr2WithApi = await createBindingApprovalCode({
+  // Master approval BQR2 unified 8-part format (Android v1.2.4+ & Web v1.2.5+ standard)
+  const bqr2Unified = await createBindingApprovalCode({
     email: parsedReq.email,
     deviceId: parsedReq.deviceId,
     isSubAdminApprover: false,
     gistId: 'gist123456',
     gistToken: 'ghp_testgisttoken',
+    configRepo: 'hmy0901/BatchQRClient',
     apiReadOnlyToken: 'github_pat_readonly_api'
   });
-  assert.equal(bqr2WithApi.split('|').length, 7);
-  const verified2WithApi = await verifyBindingApprovalCode(bqr2WithApi, deviceId, email);
-  assert.equal(verified2WithApi.embeddedGistId, 'gist123456');
-  assert.equal(verified2WithApi.embeddedGistToken, 'ghp_testgisttoken');
-  assert.equal(verified2WithApi.embeddedApiReadOnlyToken, 'github_pat_readonly_api');
+  assert.equal(bqr2Unified.split('|').length, 8);
+  const verifiedUnified = await verifyBindingApprovalCode(bqr2Unified, deviceId, email);
+  assert.equal(verifiedUnified.embeddedGistId, 'gist123456');
+  assert.equal(verifiedUnified.embeddedGistToken, 'ghp_testgisttoken');
+  assert.equal(verifiedUnified.embeddedConfigRepo, 'hmy0901/BatchQRClient');
+  assert.equal(verifiedUnified.embeddedApiReadOnlyToken, 'github_pat_readonly_api');
+
+  // Legacy 7-part Web BQR2 backward compatibility (missing configRepo field)
+  const bqr2Parts = bqr2Unified.split('|');
+  const legacy7PartBqr2 = [
+    bqr2Parts[0], bqr2Parts[1], bqr2Parts[2], bqr2Parts[3],
+    bqr2Parts[4], bqr2Parts[5], bqr2Parts[7]
+  ].join('|');
+  assert.equal(legacy7PartBqr2.split('|').length, 7);
+  const verified7 = await verifyBindingApprovalCode(legacy7PartBqr2, deviceId, email);
+  assert.equal(verified7.embeddedConfigRepo, 'hmy0901/BatchQRClient');
+  assert.equal(verified7.embeddedApiReadOnlyToken, 'github_pat_readonly_api');
 
   // Legacy 6-part BQR2 backward compatibility
   const bqr2 = await createBindingApprovalCode({
@@ -64,19 +77,21 @@ test('BQR1 / BQR2 / BQR2A binding handshake matches Android v1.2.2 signatures', 
     gistToken: 'ghp_testgisttoken'
   });
   assert.ok(bqr2.startsWith('BQR2|'));
+  assert.equal(bqr2.split('|').length, 6);
   const verified2 = await verifyBindingApprovalCode(bqr2, deviceId, email);
   assert.equal(verified2.email, 'member.test@gmail.com');
   assert.equal(verified2.embeddedGistId, 'gist123456');
   assert.equal(verified2.embeddedGistToken, 'ghp_testgisttoken');
   assert.equal(verified2.embeddedApiReadOnlyToken, '');
 
-  // Sub-admin approval BQR2A (7-part with API token & 4-part legacy)
+  // Sub-admin approval BQR2A (8-part with repo+token & 4-part legacy)
   const bqr2a = await createBindingApprovalCode({
     email: parsedReq.email,
     deviceId: parsedReq.deviceId,
     isSubAdminApprover: true
   });
   assert.ok(bqr2a.startsWith('BQR2A|'));
+  assert.equal(bqr2a.split('|').length, 4);
   const verified2a = await verifyBindingApprovalCode(bqr2a, deviceId, email);
   assert.equal(verified2a.email, 'member.test@gmail.com');
   assert.equal(verified2a.embeddedApiReadOnlyToken, '');
@@ -101,14 +116,33 @@ test('BQRA (designated & ANY), BQRS, and BQRU protocols round-trip cleanly', asy
 
   const bqrs = await createGistHubSyncCode('gist_abc', 'tok_xyz');
   const parsedBqrs = await parseGistHubSyncCode(bqrs);
-  assert.deepEqual(parsedBqrs, { gistId: 'gist_abc', gistToken: 'tok_xyz', apiReadOnlyToken: '' });
-
-  const bqrsWithApi = await createGistHubSyncCode('gist_abc', 'tok_xyz', 'github_pat_ro_123');
-  assert.equal(bqrsWithApi.split('|').length, 5);
-  const parsedBqrsWithApi = await parseGistHubSyncCode(bqrsWithApi);
-  assert.deepEqual(parsedBqrsWithApi, {
+  assert.deepEqual(parsedBqrs, {
     gistId: 'gist_abc',
     gistToken: 'tok_xyz',
+    configRepo: '',
+    apiReadOnlyToken: ''
+  });
+
+  // Unified 6-part BQRS (Android v1.2.4+ & Web v1.2.5+)
+  const bqrsUnified = await createGistHubSyncCode('gist_abc', 'tok_xyz', 'github_pat_ro_123', 'hmy0901/BatchQRClient');
+  assert.equal(bqrsUnified.split('|').length, 6);
+  const parsedBqrsUnified = await parseGistHubSyncCode(bqrsUnified);
+  assert.deepEqual(parsedBqrsUnified, {
+    gistId: 'gist_abc',
+    gistToken: 'tok_xyz',
+    configRepo: 'hmy0901/BatchQRClient',
+    apiReadOnlyToken: 'github_pat_ro_123'
+  });
+
+  // Legacy 5-part Web BQRS backward compatibility
+  const bqrsParts = bqrsUnified.split('|');
+  const legacy5PartBqrs = [bqrsParts[0], bqrsParts[1], bqrsParts[2], bqrsParts[3], bqrsParts[5]].join('|');
+  assert.equal(legacy5PartBqrs.split('|').length, 5);
+  const parsedBqrs5 = await parseGistHubSyncCode(legacy5PartBqrs);
+  assert.deepEqual(parsedBqrs5, {
+    gistId: 'gist_abc',
+    gistToken: 'tok_xyz',
+    configRepo: 'hmy0901/BatchQRClient',
     apiReadOnlyToken: 'github_pat_ro_123'
   });
 

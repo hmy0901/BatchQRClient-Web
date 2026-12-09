@@ -1,9 +1,11 @@
-export const APP_VERSION = '1.2.4';
+export const APP_VERSION = '1.2.5';
 
 export const BINDING_DOMAIN_SECRET = 'BatchQRClient_hmy0901_DeviceBind_2026';
 
 export const DEFAULT_GITHUB_CLIENT_ID = 'Ov23li1wYA4i49t1zfD6';
 export const DEFAULT_RELEASE_API_URL = 'https://api.github.com/repos/hmy0901/BatchQRClient/releases/latest';
+export const DEFAULT_PRIVATE_CONFIG_REPO = 'hmy0901/BatchQRClient';
+export const DEFAULT_PRIVATE_CONFIG_PATH = 'config/api_config.json';
 export const PRIVATE_API_CONFIG_CONTENTS_URL =
   'https://api.github.com/repos/hmy0901/BatchQRClient/contents/config/api_config.json';
 export const EXPECTED_ADMIN_LOGIN = 'hmy0901';
@@ -46,6 +48,7 @@ export const DEFAULT_UPDATE_CONFIG = {
   adminUsername: '',
   gistToken: '',
   gistId: '',
+  configRepo: DEFAULT_PRIVATE_CONFIG_REPO,
   apiReadOnlyToken: '',
   tempGrantValidSeconds: 30,
   tempGrantMaxUses: 3

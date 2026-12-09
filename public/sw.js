@@ -1,4 +1,4 @@
-const CACHE_VERSION = 'batchqr-web-v1.2.4-1';
+const CACHE_VERSION = 'batchqr-web-v1.2.5-1';
 const STATIC_CACHE = `${CACHE_VERSION}-static`;
 
 const PRECACHE_URLS = [

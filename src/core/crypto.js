@@ -1,4 +1,4 @@
-import { BINDING_DOMAIN_SECRET } from './constants.js';
+import { BINDING_DOMAIN_SECRET, DEFAULT_PRIVATE_CONFIG_REPO } from './constants.js';
 
 const encoder = new TextEncoder();
 const decoder = new TextDecoder();
@@ -145,6 +145,7 @@ export async function createBindingApprovalCode({
   isSubAdminApprover = false,
   gistId = '',
   gistToken = '',
+  configRepo = DEFAULT_PRIVATE_CONFIG_REPO,
   apiReadOnlyToken = ''
 }) {
   const normEmail = email.trim().toLowerCase();
@@ -154,10 +155,12 @@ export async function createBindingApprovalCode({
   const prefix = isSubAdminApprover ? 'BQR2A' : 'BQR2';
   const cleanGistId = String(gistId || '').trim();
   const cleanGistToken = String(gistToken || '').trim();
+  const cleanRepo = String(configRepo || '').trim().replace(/^\/+|\/+$/g, '') || DEFAULT_PRIVATE_CONFIG_REPO;
   const cleanApiToken = String(apiReadOnlyToken || '').trim();
 
+  // Unified 8-part standard format compatible with Android v1.2.4+ & Web v1.2.5+
   if (cleanApiToken) {
-    return `${prefix}|${normEmail}|${cleanDev}|${approveSig16}|${cleanGistId}|${cleanGistToken}|${cleanApiToken}`;
+    return `${prefix}|${normEmail}|${cleanDev}|${approveSig16}|${cleanGistId}|${cleanGistToken}|${cleanRepo}|${cleanApiToken}`;
   }
   if (cleanGistId && cleanGistToken) {
     return `${prefix}|${normEmail}|${cleanDev}|${approveSig16}|${cleanGistId}|${cleanGistToken}`;
@@ -173,11 +176,13 @@ export async function verifyBindingApprovalCode(raw, localDeviceId, expectedEmai
   let sig = '';
   let embeddedGistId = '';
   let embeddedGistToken = '';
+  let embeddedConfigRepo = '';
   let embeddedApiReadOnlyToken = '';
 
   if (trimmed.startsWith('BQR2|') || trimmed.startsWith('BQR2A|')) {
     const parts = trimmed.split('|');
-    if (parts.length !== 4 && parts.length !== 6 && parts.length !== 7) {
+    // Support 4-part (basic), 6-part (gist hub), 7-part (legacy Web api token), and 8-part (Android/Web unified repo+token)
+    if (parts.length !== 4 && parts.length !== 6 && parts.length !== 7 && parts.length !== 8) {
       throw new Error('非有效的核准 QR 碼格式');
     }
     email = parts[1].trim().toLowerCase();
@@ -188,7 +193,11 @@ export async function verifyBindingApprovalCode(raw, localDeviceId, expectedEmai
       embeddedGistToken = parts[5].trim();
     }
     if (parts.length === 7) {
+      embeddedConfigRepo = DEFAULT_PRIVATE_CONFIG_REPO;
       embeddedApiReadOnlyToken = parts[6].trim();
+    } else if (parts.length === 8) {
+      embeddedConfigRepo = parts[6].trim().replace(/^\/+|\/+$/g, '') || DEFAULT_PRIVATE_CONFIG_REPO;
+      embeddedApiReadOnlyToken = parts[7].trim();
     }
   } else if (trimmed.startsWith('{')) {
     let obj;
@@ -215,9 +224,13 @@ export async function verifyBindingApprovalCode(raw, localDeviceId, expectedEmai
   }
   const expectedReqSig = await computeRequestSignature(email, localDeviceId);
   const expectedApproveSig = await computeApprovalSignature(email, localDeviceId, expectedReqSig);
+  const legacyShortReqApproveSig = await computeApprovalSignature(email, localDeviceId, expectedReqSig.slice(0, 16));
+  const sigLower = sig.toLowerCase();
   const validSig =
-    sig.toLowerCase() === expectedApproveSig.toLowerCase() ||
-    sig.toLowerCase() === expectedApproveSig.slice(0, 16).toLowerCase();
+    sigLower === expectedApproveSig.toLowerCase() ||
+    sigLower === expectedApproveSig.slice(0, 16).toLowerCase() ||
+    sigLower === legacyShortReqApproveSig.toLowerCase() ||
+    sigLower === legacyShortReqApproveSig.slice(0, 16).toLowerCase();
   if (!validSig) {
     throw new Error('核准憑證簽章驗證失敗');
   }
@@ -225,9 +238,10 @@ export async function verifyBindingApprovalCode(raw, localDeviceId, expectedEmai
   return {
     email,
     deviceId,
-    sig,
+    sig: expectedApproveSig.slice(0, 16),
     embeddedGistId,
     embeddedGistToken,
+    embeddedConfigRepo,
     embeddedApiReadOnlyToken
   };
 }
@@ -279,13 +293,20 @@ export async function parseSubAdminAssignCode(raw) {
   return { email, gistId, gistToken, sig, claimId: '', isAnyClaim: false };
 }
 
-export async function createGistHubSyncCode(gistId, gistToken, apiReadOnlyToken = '') {
+export async function createGistHubSyncCode(
+  gistId,
+  gistToken,
+  apiReadOnlyToken = '',
+  configRepo = DEFAULT_PRIVATE_CONFIG_REPO
+) {
   const id = String(gistId || '').trim();
   const token = String(gistToken || '').trim();
   const apiToken = String(apiReadOnlyToken || '').trim();
+  const repo = String(configRepo || '').trim().replace(/^\/+|\/+$/g, '') || DEFAULT_PRIVATE_CONFIG_REPO;
   const sig = await computeGistHubSyncSignature(id, token);
+  // Unified 6-part format compatible with Android v1.2.4+ & Web v1.2.5+
   if (apiToken) {
-    return `BQRS|${id}|${token}|${sig}|${apiToken}`;
+    return `BQRS|${id}|${token}|${sig}|${repo}|${apiToken}`;
   }
   return `BQRS|${id}|${token}|${sig}`;
 }
@@ -294,15 +315,25 @@ export async function parseGistHubSyncCode(raw) {
   const trimmed = String(raw || '').trim();
   if (!trimmed.startsWith('BQRS|')) return null;
   const parts = trimmed.split('|');
-  if (parts.length !== 4 && parts.length !== 5) return null;
+  // Support 4-part (legacy hub), 5-part (legacy Web token), and 6-part (Android/Web unified repo+token)
+  if (parts.length !== 4 && parts.length !== 5 && parts.length !== 6) return null;
   const gistId = parts[1].trim();
   const gistToken = parts[2].trim();
   const sig = parts[3].trim();
-  const apiReadOnlyToken = parts.length === 5 ? parts[4].trim() : '';
   if (!gistId || !gistToken || sig.length < 16) return null;
   const expected = await computeGistHubSyncSignature(gistId, gistToken);
   if (sig.toLowerCase() !== expected.toLowerCase()) return null;
-  return { gistId, gistToken, apiReadOnlyToken };
+
+  let configRepo = '';
+  let apiReadOnlyToken = '';
+  if (parts.length === 5) {
+    configRepo = DEFAULT_PRIVATE_CONFIG_REPO;
+    apiReadOnlyToken = parts[4].trim();
+  } else if (parts.length === 6) {
+    configRepo = parts[4].trim().replace(/^\/+|\/+$/g, '') || DEFAULT_PRIVATE_CONFIG_REPO;
+    apiReadOnlyToken = parts[5].trim();
+  }
+  return { gistId, gistToken, configRepo, apiReadOnlyToken };
 }
 
 export function createGistUpdateCode(grantId, gistId, gistToken) {
