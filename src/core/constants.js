@@ -1,4 +1,4 @@
-export const APP_VERSION = '1.2.2';
+export const APP_VERSION = '1.2.4';
 
 export const BINDING_DOMAIN_SECRET = 'BatchQRClient_hmy0901_DeviceBind_2026';
 

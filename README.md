@@ -1,4 +1,4 @@
-# BatchQRClient Web (`v1.2.2`)
+# BatchQRClient Web (`v1.2.4`)
 
 ## 🚀 雙平台快速啟動與安裝（免 APK、免 `.ipa`、免 App Store、永不過期）
 
@@ -9,7 +9,7 @@
 
 ---
 
-純前端跨平台 **Progressive Web App（PWA）**，支援 Android Chrome / Edge 原生一鍵安裝與 iPhone Safari「加入主畫面」全螢幕獨立執行，並與 Android 版 `BatchQRClient v1.2.2` **100% 共用同一個 GitHub Secret Gist 狀態中樞（`batchqr_state.json`）** 與所有加密／授權協定。
+純前端跨平台 **Progressive Web App（PWA）**，支援 Android Chrome / Edge 原生一鍵安裝與 iPhone Safari「加入主畫面」全螢幕獨立執行，並與 Android 版 `BatchQRClient v1.2.4` **100% 共用同一個 GitHub Secret Gist 狀態中樞（`batchqr_state.json`）** 與所有加密／授權協定。
 
 ## 核心功能
 
