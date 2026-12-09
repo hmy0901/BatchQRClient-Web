@@ -439,6 +439,9 @@ async function bootstrap() {
   store.subscribe(renderApp);
   await store.init();
 
+  // Background non-blocking sync of remote config.json (corsProxyUrl)
+  store.syncRemoteCorsProxyConfig({ silent: true });
+
   // Consume Google OAuth callback (#access_token=...) if returning from accounts.google.com
   try {
     const googleUser = await consumeGoogleOAuthCallback();

@@ -151,10 +151,11 @@ export function renderSettingsView(store, state) {
 }
 
 function buildCorsProxyCard(store, state) {
+  let lockCustom = Boolean(state.pwaSettings.lockCustomCorsProxy);
   const urlInput = el('input', {
     className: 'input mono small',
     type: 'url',
-    placeholder: 'https://batchqr-cors-proxy.<your-subdomain>.workers.dev',
+    placeholder: 'https://batchqr-proxy.mikeyuan-yt.workers.dev',
     value: state.pwaSettings.corsProxyUrl || ''
   });
   const secretInput = el('input', {
@@ -164,6 +165,17 @@ function buildCorsProxyCard(store, state) {
     value: state.pwaSettings.corsProxySecret || ''
   });
 
+  const badgeText = !state.pwaSettings.corsProxyUrl
+    ? '未設定'
+    : lockCustom
+      ? '手動鎖定'
+      : '遠端自動同步';
+  const badgeClass = !state.pwaSettings.corsProxyUrl
+    ? 'badge-warning'
+    : lockCustom
+      ? 'badge-primary'
+      : 'badge-success';
+
   return el(
     'div',
     { className: 'card' },
@@ -171,33 +183,67 @@ function buildCorsProxyCard(store, state) {
       'div',
       { className: 'row-between' },
       el('h3', { className: 'card-title' }, '🌐 CORS 轉發代理設定'),
-      el(
-        'span',
-        { className: `badge ${state.pwaSettings.corsProxyUrl ? 'badge-success' : 'badge-warning'}` },
-        state.pwaSettings.corsProxyUrl ? '已設定' : '未設定'
-      )
+      el('span', { className: `badge ${badgeClass}` }, badgeText)
     ),
     el(
       'div',
       { className: 'small muted' },
-      'iOS Safari 網頁受限於瀏覽器 CORS 政策無法直接跨域對逢甲伺服器發送 POST 打卡。請部署本專案附帶的 cloudflare-worker/worker.js（免費版每日 10 萬次請求）並填入 Worker 網址。'
+      '啟動與開啟設定頁時會自動向同網域 config.json 拉取最新代理網址；若離線則自動沿用上次快取或內建備援網址。'
     ),
     el('div', { className: 'field' }, el('label', {}, 'CORS 轉發代理網址 (Cloudflare Worker URL)'), urlInput),
+    el(
+      'div',
+      { className: 'row-between' },
+      el(
+        'div',
+        { className: 'flex-1' },
+        el('div', { className: 'small', style: { fontWeight: '600' } }, '手動鎖定自訂代理網址'),
+        el('div', { className: 'small muted' }, '開啟後將停用遠端 config.json 自動覆蓋')
+      ),
+      createSwitch(lockCustom, (v) => {
+        lockCustom = v;
+        store.updatePwaSettings(
+          {
+            corsProxyUrl: urlInput.value.trim(),
+            lockCustomCorsProxy: lockCustom,
+            corsProxySecret: secretInput.value.trim()
+          },
+          lockCustom ? '已鎖定自訂代理網址' : '已恢復遠端 config.json 自動同步'
+        );
+        if (!lockCustom) {
+          store.syncRemoteCorsProxyConfig({ silent: false });
+        }
+      })
+    ),
     el('div', { className: 'field' }, el('label', {}, '代理驗證金鑰 X-Proxy-Key（選填）'), secretInput),
     el(
-      'button',
-      {
-        className: 'btn btn-primary btn-full',
-        onClick: () =>
-          store.updatePwaSettings(
-            {
-              corsProxyUrl: urlInput.value.trim(),
-              corsProxySecret: secretInput.value.trim()
-            },
-            '已儲存 CORS 轉發代理設定'
-          )
-      },
-      '儲存代理設定'
+      'div',
+      { className: 'grid-2' },
+      el(
+        'button',
+        {
+          className: 'btn btn-tonal',
+          disabled: state.isSyncingRemoteConfig,
+          onClick: () => store.syncRemoteCorsProxyConfig({ silent: false })
+        },
+        state.isSyncingRemoteConfig ? '同步中...' : '↻ 同步 config.json'
+      ),
+      el(
+        'button',
+        {
+          className: 'btn btn-primary',
+          onClick: () =>
+            store.updatePwaSettings(
+              {
+                corsProxyUrl: urlInput.value.trim(),
+                lockCustomCorsProxy: lockCustom,
+                corsProxySecret: secretInput.value.trim()
+              },
+              '已儲存 CORS 轉發代理設定'
+            )
+        },
+        '儲存代理設定'
+      )
     )
   );
 }

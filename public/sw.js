@@ -1,10 +1,11 @@
-const CACHE_VERSION = 'batchqr-pwa-v1.2.2-1';
+const CACHE_VERSION = 'batchqr-pwa-v1.2.2-2';
 const STATIC_CACHE = `${CACHE_VERSION}-static`;
 
 const PRECACHE_URLS = [
   './',
   './index.html',
   './manifest.json',
+  './config.json',
   './icons/icon-180.png',
   './icons/icon-192.png',
   './icons/icon-512.png'
@@ -45,6 +46,22 @@ self.addEventListener('fetch', (event) => {
   const url = new URL(req.url);
   // Never intercept cross-origin API calls (GitHub Gist, FCU, CORS Worker, Google OAuth)
   if (url.origin !== self.location.origin) return;
+
+  // Remote config.json: strict Network-First so GitHub edits take effect immediately on reload
+  if (url.pathname.endsWith('/config.json')) {
+    event.respondWith(
+      fetch(req, { cache: 'no-store' })
+        .then((resp) => {
+          if (resp && resp.ok) {
+            const copy = resp.clone();
+            caches.open(STATIC_CACHE).then((cache) => cache.put('./config.json', copy));
+          }
+          return resp;
+        })
+        .catch(() => caches.match('./config.json', { ignoreSearch: true }))
+    );
+    return;
+  }
 
   // Navigation requests (including ?id=<shareId> and ?code=<BQR...>):
   // Network-first with offline fallback to cached ./index.html so query params are always preserved in window.location.search.

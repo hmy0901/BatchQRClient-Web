@@ -1,7 +1,8 @@
 import {
   DEFAULT_API_CONFIG,
   DEFAULT_PWA_SETTINGS,
-  DEFAULT_UPDATE_CONFIG
+  DEFAULT_UPDATE_CONFIG,
+  FALLBACK_CORS_PROXY_URL
 } from './constants.js';
 import { generateUuid, randomHex, verifyStoredBinding } from './crypto.js';
 
@@ -283,14 +284,30 @@ export function loadPwaSettings() {
   const raw = lsGet(LS_KEYS.PWA_SETTINGS);
   if (!raw) return { ...DEFAULT_PWA_SETTINGS };
   try {
-    return { ...DEFAULT_PWA_SETTINGS, ...JSON.parse(raw) };
+    const parsed = JSON.parse(raw);
+    const lockCustomCorsProxy = Boolean(parsed.lockCustomCorsProxy);
+    const storedUrl = String(parsed.corsProxyUrl || '').trim();
+    const resolvedUrl = storedUrl || (lockCustomCorsProxy ? '' : FALLBACK_CORS_PROXY_URL);
+    return {
+      ...DEFAULT_PWA_SETTINGS,
+      ...parsed,
+      lockCustomCorsProxy,
+      corsProxyUrl: resolvedUrl
+    };
   } catch {
     return { ...DEFAULT_PWA_SETTINGS };
   }
 }
 
 export function savePwaSettings(settings) {
-  const merged = { ...DEFAULT_PWA_SETTINGS, ...settings };
+  const lockCustomCorsProxy = Boolean(settings.lockCustomCorsProxy);
+  const cleanUrl = String(settings.corsProxyUrl || '').trim();
+  const merged = {
+    ...DEFAULT_PWA_SETTINGS,
+    ...settings,
+    lockCustomCorsProxy,
+    corsProxyUrl: cleanUrl || (lockCustomCorsProxy ? '' : FALLBACK_CORS_PROXY_URL)
+  };
   lsSet(LS_KEYS.PWA_SETTINGS, JSON.stringify(merged));
   return merged;
 }

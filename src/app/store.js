@@ -104,6 +104,8 @@ export class AppStore {
       pendingIncomingShareRef: null,
       pendingIncomingBqrCode: null,
       availableRelease: null,
+      remoteCorsProxyUrl: '',
+      isSyncingRemoteConfig: false,
       toastMessage: null,
       toastId: 0
     };
@@ -216,10 +218,54 @@ export class AppStore {
   setActiveTab(tab) {
     this.setState({ activeTab: tab, isCameraActive: tab === 'scan' ? this.state.isCameraActive : false });
     if (tab === 'settings') {
+      this.syncRemoteCorsProxyConfig({ silent: true });
       if (this.isMasterAdmin() && this.state.updateConfig.gistToken) {
         this.initOrSyncMasterGistHub(this.state.updateConfig.gistToken, this.state.updateConfig.gistId, true);
       } else if (this.isSubAdmin()) {
         this.syncSubAdminRule(true);
+      }
+    }
+  }
+
+  async syncRemoteCorsProxyConfig({ silent = true } = {}) {
+    if (this.state.isSyncingRemoteConfig) return;
+    this.setState({ isSyncingRemoteConfig: true });
+    try {
+      const resp = await fetch(`./config.json?t=${Date.now()}`, { cache: 'no-store' });
+      if (!resp.ok) throw new Error(`HTTP ${resp.status}`);
+      const data = await resp.json();
+      const remoteUrl = String(data?.corsProxyUrl || '').trim();
+      if (!/^https?:\/\/\S+/i.test(remoteUrl)) {
+        throw new Error('config.json 未包含有效的 corsProxyUrl');
+      }
+
+      const locked = Boolean(this.state.pwaSettings.lockCustomCorsProxy);
+      if (!locked) {
+        const nextPwa = savePwaSettings({
+          ...this.state.pwaSettings,
+          corsProxyUrl: remoteUrl
+        });
+        this.setState({
+          pwaSettings: nextPwa,
+          remoteCorsProxyUrl: remoteUrl,
+          isSyncingRemoteConfig: false
+        });
+        if (!silent) {
+          this.showToast(`已從遠端 config.json 同步代理網址`);
+        }
+      } else {
+        this.setState({
+          remoteCorsProxyUrl: remoteUrl,
+          isSyncingRemoteConfig: false
+        });
+        if (!silent) {
+          this.showToast('目前為手動鎖定模式，未覆蓋您的自訂代理網址');
+        }
+      }
+    } catch (err) {
+      this.setState({ isSyncingRemoteConfig: false });
+      if (!silent) {
+        this.showToast(`讀取遠端 config.json 失敗，沿用本機快取網址 (${err?.message || '離線'})`);
       }
     }
   }

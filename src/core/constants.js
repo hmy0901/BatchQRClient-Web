@@ -56,8 +56,11 @@ export const DEFAULT_UPDATE_CONFIG = {
   tempGrantMaxUses: 3
 };
 
+export const FALLBACK_CORS_PROXY_URL = 'https://batchqr-proxy.mikeyuan-yt.workers.dev';
+
 export const DEFAULT_PWA_SETTINGS = {
-  corsProxyUrl: '',
+  corsProxyUrl: FALLBACK_CORS_PROXY_URL,
+  lockCustomCorsProxy: false,
   corsProxySecret: '',
   googleClientId: '',
   scanMode: 'CONFIRM' // 'DIRECT' | 'CONFIRM'
