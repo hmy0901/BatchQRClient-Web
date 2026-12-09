@@ -8,6 +8,7 @@ export function createEmptyStateDocument() {
     latestDirectUrl: '',
     latestBrowserDownloadUrl: '',
     latestSyncedAt: 0,
+    apiConfig: null,
     subAdmins: {},
     pendingClaims: {},
     grants: {},
@@ -141,6 +142,7 @@ export function parseGistState(rawJson) {
     latestDirectUrl: String(root.latestDirectUrl || ''),
     latestBrowserDownloadUrl: String(root.latestBrowserDownloadUrl || ''),
     latestSyncedAt: Number(root.latestSyncedAt) || 0,
+    apiConfig: root.apiConfig && typeof root.apiConfig === 'object' ? root.apiConfig : null,
     subAdmins,
     pendingClaims,
     grants,
@@ -176,6 +178,9 @@ export function serializeGistState(doc) {
     grants: doc.grants || {},
     accountShares: doc.accountShares || {}
   };
+  if (doc.apiConfig && typeof doc.apiConfig === 'object') {
+    out.apiConfig = doc.apiConfig;
+  }
   return JSON.stringify(out, null, 2);
 }
 

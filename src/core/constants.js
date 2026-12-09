@@ -10,39 +10,31 @@ export const GIST_STATE_FILENAME = 'batchqr_state.json';
 export const CONTENT_TYPE_JSON = 'application/json';
 export const CONTENT_TYPE_FORM = 'application/x-www-form-urlencoded';
 
+/**
+ * Public codebase intentionally ships with empty endpoint defaults.
+ * Actual API endpoints & templates are synced from the private Secret Gist State Hub
+ * after device binding or configured by the Master Admin.
+ */
 export const DEFAULT_API_CONFIG = {
-  loginUrl: 'https://signin.fcu.edu.tw/clockIn/ClassClockinQR.aspx',
+  loginUrl: '',
   loginMethod: 'POST',
   loginContentType: CONTENT_TYPE_FORM,
-  loginBodyTemplate: 'username={{username}}&password={{password}}&token=test&ndt=',
+  loginBodyTemplate: '',
   loginTokenField: '',
-  submitUrl: 'https://signin.fcu.edu.tw/clockIn/ClassClockinQR.aspx',
+  submitUrl: '',
   submitMethod: 'POST',
   submitContentType: CONTENT_TYPE_FORM,
   submitAuthHeaderName: 'Authorization',
   submitAuthHeaderTemplate: 'Bearer {{token}}',
-  submitExtraHeaders:
-    'User-Agent: Mozilla/5.0 (Linux; Android 17; Mobile) AppleWebKit/537.36\n' +
-    'X-Requested-With: com.fcuapp.app',
-  submitBodyTemplate: 'username={{username}}&password={{password}}&token={{qr}}&ndt=',
+  submitExtraHeaders: '',
+  submitBodyTemplate: '',
   autoLoginIfNoToken: false,
   timeoutSeconds: 15,
   accountRequestDelayMs: 500
 };
 
-export const LOGIN_URL_PRESETS = [
-  ['ClassClockinQR', 'https://signin.fcu.edu.tw/clockIn/ClassClockinQR.aspx'],
-  ['LoginInfo (FCU)', 'https://service206-sds.fcu.edu.tw/mobileservice/LoginService.svc/LoginInfo'],
-  ['ClockIn Login', 'https://signin.fcu.edu.tw/clockin/login.aspx'],
-  ['GetServerToken', 'https://myfcu.fcu.edu.tw/main/S9903/S990301_api.aspx/GetServerToken'],
-  ['iLearnSSO Login', 'https://service206-sds.fcu.edu.tw/iLearnSSO/api/login']
-];
-
-export const SUBMIT_URL_PRESETS = [
-  ['ClassClockinQR', 'https://signin.fcu.edu.tw/clockIn/ClassClockinQR.aspx'],
-  ['GetClockinTimes', 'https://signin.fcu.edu.tw/ClockIn/GetClockinTimes.aspx'],
-  ['CheckDeviceLock', 'https://service206-sds.fcu.edu.tw/FCUBannerAPI/api/FCUMobile/checkClockInDeviceLock']
-];
+export const LOGIN_URL_PRESETS = [];
+export const SUBMIT_URL_PRESETS = [];
 
 export const DEFAULT_UPDATE_CONFIG = {
   autoCheckOnLaunch: true,

@@ -1,4 +1,4 @@
-const CACHE_VERSION = 'batchqr-pwa-v1.2.2-2';
+const CACHE_VERSION = 'batchqr-web-v1.2.2-3';
 const STATIC_CACHE = `${CACHE_VERSION}-static`;
 
 const PRECACHE_URLS = [
@@ -25,7 +25,7 @@ self.addEventListener('activate', (event) => {
       .then((keys) =>
         Promise.all(
           keys
-            .filter((k) => k.startsWith('batchqr-pwa-') && k !== STATIC_CACHE)
+            .filter((k) => (k.startsWith('batchqr-pwa-') || k.startsWith('batchqr-web-')) && k !== STATIC_CACHE)
             .map((k) => caches.delete(k))
         )
       )

@@ -1,6 +1,3 @@
-const DEFAULT_USER_AGENT = 'Mozilla/5.0 (Linux; Android 17; Mobile) AppleWebKit/537.36';
-const DEFAULT_X_REQUESTED_WITH = 'com.fcuapp.app';
-
 const LABEL_NOTE_REGEX = /<span\b[^>]*\bid\s*=\s*["']LabelNote["'][^>]*>([\s\S]*?)<\/span>/i;
 const TITLE_REGEX = /<title\b[^>]*>([\s\S]*?)<\/title>/i;
 const SCRIPT_STYLE_REGEX = /<(script|style)\b[^>]*>[\s\S]*?<\/\1>/gi;
@@ -349,12 +346,6 @@ export async function testProfileLogin(profile, apiConfig, pwaSettings) {
     };
     const renderedBody = renderTemplate(apiConfig.loginBodyTemplate, vars, apiConfig.loginContentType);
     const extra = parseExtraHeaders(apiConfig.submitExtraHeaders, vars);
-    if (!Object.keys(extra).some((k) => k.toLowerCase() === 'user-agent')) {
-      extra['User-Agent'] = DEFAULT_USER_AGENT;
-    }
-    if (!Object.keys(extra).some((k) => k.toLowerCase() === 'x-requested-with')) {
-      extra['X-Requested-With'] = DEFAULT_X_REQUESTED_WITH;
-    }
 
     const resp = await sendHttpRequest({
       url,

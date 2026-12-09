@@ -1,27 +1,23 @@
 /**
- * BatchQRClient iOS PWA — Cloudflare Workers CORS 轉發代理
+ * BatchQRClient Web — Cloudflare Workers CORS 轉發代理
  *
  * 適用情境：
- * 1. iOS Safari PWA 無法直接跨域對逢甲大學打卡伺服器 (*.fcu.edu.tw) 發送 POST 請求，
- *    且瀏覽器 Fetch API 禁止手動覆寫 User-Agent 與跨轉址 Cookie。
+ * 1. 瀏覽器 PWA 受限於 CORS 政策無法直接跨域對目標伺服器發送 POST 請求，
+ *    且 Fetch API 禁止手動覆寫 User-Agent 與跨轉址 Cookie。
  * 2. 本 Worker 支援「獨立單次請求記憶體 CookieJar + 302 轉址追蹤」，
- *    完整模擬 Android 版 OkHttp InMemoryCookieJar（保留 ASP.NET_SessionId / FCU_WAF 不互相汙染）。
+ *    完整保留單次請求的 Session Cookie 且不跨帳號互相汙染。
  * 3. 同時支援轉發 GitHub OAuth Device Flow (github.com/login/device/code & /login/oauth/access_token)。
  *
  * 部署方式（免費版每日 100,000 次請求）：
  * - 方式 A：前往 Cloudflare Dashboard → Workers & Pages → Create Worker → 貼上本檔全部程式碼 → Deploy。
  * - 方式 B：於本資料夾執行 `npx wrangler deploy`。
  *
- * 選填環境變數 (Wrangler / Dashboard Settings → Variables)：
+ * 建議環境變數 (Wrangler / Dashboard Settings → Variables)：
  * - PROXY_SECRET：若設定，請求須攜帶相符的 `X-Proxy-Key` Header 才會放行。
- * - ALLOWED_HOSTS：逗號分隔的允許目標網域白名單（預設允許 *.fcu.edu.tw, github.com, api.github.com）。
+ * - ALLOWED_HOSTS：逗號分隔的允許目標網域白名單（例如 `.example.edu.tw,github.com,api.github.com`；未設定時預設允許所有 HTTPS 目標）。
  */
 
-const DEFAULT_ALLOWED_HOSTS = [
-  '.fcu.edu.tw',
-  'github.com',
-  'api.github.com'
-];
+const DEFAULT_ALLOWED_HOSTS = ['*'];
 
 const CORS_HEADERS = {
   'Access-Control-Allow-Origin': '*',
@@ -58,7 +54,7 @@ function isHostAllowed(hostname, env) {
 }
 
 /**
- * Per-request isolated CookieJar so 302 redirects preserve ASP.NET_SessionId / FCU_WAF
+ * Per-request isolated CookieJar so 302 redirects preserve session cookies
  * without leaking cookies across different accounts.
  */
 function mergeSetCookies(cookieMap, headers) {

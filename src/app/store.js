@@ -106,6 +106,7 @@ export class AppStore {
       availableRelease: null,
       remoteCorsProxyUrl: '',
       isSyncingRemoteConfig: false,
+      canNativeInstallPwa: false,
       toastMessage: null,
       toastId: 0
     };
@@ -212,6 +213,25 @@ export class AppStore {
       this.syncSubAdminRule(true);
     } else if (isAdminUnlocked && updateConfig.gistToken && updateConfig.gistId) {
       this.initOrSyncMasterGistHub(updateConfig.gistToken, updateConfig.gistId, true);
+    } else if (hasHub && !apiConfig.submitUrl) {
+      this.syncApiConfigFromGistHub(true);
+    }
+  }
+
+  async syncApiConfigFromGistHub(silent = true) {
+    const hub = this.resolveAvailableGistHub();
+    if (!hub) return;
+    try {
+      const doc = await fetchGistState(hub.gistId, hub.gistToken);
+      if (doc.apiConfig && typeof doc.apiConfig === 'object' && doc.apiConfig.submitUrl) {
+        const merged = saveApiConfig({ ...this.state.apiConfig, ...doc.apiConfig });
+        this.setState({ apiConfig: merged });
+        if (!silent) {
+          this.showToast('已從私密 Secret Gist 自動同步端點 API 設定');
+        }
+      }
+    } catch {
+      // Ignore silent sync error
     }
   }
 
@@ -347,6 +367,9 @@ export class AppStore {
           : `裝置綁定完成：${verified.email}`
       );
 
+      if (hubReady) {
+        this.syncApiConfigFromGistHub(true);
+      }
       if (pendingShare) {
         await this.redeemAccountShareRef(pendingShare);
       }
@@ -430,6 +453,7 @@ export class AppStore {
     saveSyncedGistHub(parsed.gistId, parsed.gistToken);
     this.setState({ isGistHubSynced: true, isCameraActive: false });
     this.showToast('已同步雲端狀態中樞！現在可使用純雲端受控憑證分享與匯入帳號');
+    this.syncApiConfigFromGistHub(true);
     return true;
   }
 
@@ -1919,6 +1943,16 @@ export class AppStore {
     const saved = saveApiConfig(newCfg);
     this.setState({ apiConfig: saved });
     this.showToast('已儲存 API 設定');
+    // If Master Admin has Secret Gist Hub configured, sync apiConfig to private Gist for bound members
+    if (this.isMasterAdmin() && this.state.updateConfig.gistId && this.state.updateConfig.gistToken) {
+      const { gistId, gistToken } = this.state.updateConfig;
+      fetchGistState(gistId, gistToken)
+        .then((doc) => saveGistState(gistId, gistToken, { ...doc, apiConfig: saved }))
+        .then((syncedDoc) => {
+          this.setState({ gistState: syncedDoc });
+        })
+        .catch(() => {});
+    }
   }
 
   updateRequestBehavior({ autoLoginIfNoToken, timeoutSeconds, accountRequestDelayMs }) {

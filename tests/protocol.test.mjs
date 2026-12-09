@@ -136,7 +136,7 @@ test('Share link parser handles PWA ?id=, Android batchqr://, and raw SH codes',
     gistToken: ''
   });
   assert.deepEqual(
-    parseShareReference('https://hmy0901.github.io/BatchQRClient-iOS-PWA/?id=SHCAFEBABE&g=gid1&t=gtok1'),
+    parseShareReference('https://hmy0901.github.io/BatchQRClient-Web/?id=SHCAFEBABE&g=gid1&t=gtok1'),
     { shareId: 'SHCAFEBABE', gistId: 'gid1', gistToken: 'gtok1' }
   );
 });
@@ -147,6 +147,7 @@ test('Secret Gist batchqr_state.json schema round-trips identically to Android',
     latestDirectUrl: 'https://example.com/app.apk',
     latestBrowserDownloadUrl: 'https://github.com/hmy0901/BatchQRClient/releases/latest',
     latestSyncedAt: 1765300000000,
+    apiConfig: null,
     subAdmins: {
       'sub@gmail.com': {
         email: 'sub@gmail.com',

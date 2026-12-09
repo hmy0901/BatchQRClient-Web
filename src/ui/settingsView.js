@@ -10,19 +10,50 @@ import { formatTimestamp } from '../core/crypto.js';
 import { createSwitch, el, isIosSafariBrowser, isRunningStandalonePwa } from './dom.js';
 import { mountModal, openConfirmModal, openInlineQrScannerModal } from './modals.js';
 
-export function renderSettingsView(store, state) {
+export function renderSettingsView(store, state, { onTriggerInstall = () => {} } = {}) {
   const root = el('div', { style: { display: 'flex', flexDirection: 'column', gap: '12px' } });
   const isMaster = store.isMasterAdmin();
   const isSub = store.isSubAdmin();
 
-  // iOS Home Screen Standalone Tip
-  if (isIosSafariBrowser()) {
+  // Cross-platform PWA Install / Add to Home Screen Card
+  if (isRunningStandalonePwa()) {
     root.appendChild(
       el(
         'div',
-        { className: 'info-box primary small' },
-        el('strong', {}, '📱 iOS 加入主畫面提示：'),
-        ' 請在 Safari 點擊下方「分享 → 加入主畫面」，即可全螢幕獨立執行、隱藏網址列且免重簽永不過期。'
+        { className: 'info-box success small' },
+        '✅ 目前已於「主畫面全螢幕獨立模式 (Standalone PWA)」運行，免重簽且永不過期。'
+      )
+    );
+  } else {
+    root.appendChild(
+      el(
+        'div',
+        { className: 'card' },
+        el(
+          'div',
+          { className: 'row-between' },
+          el('h3', { className: 'card-title' }, '📲 安裝 App / 加入主畫面'),
+          el('span', { className: 'badge badge-primary' }, isIosSafariBrowser() ? 'iOS Safari' : 'PWA')
+        ),
+        el(
+          'div',
+          { className: 'small muted' },
+          isIosSafariBrowser()
+            ? '將 BatchQR 加入 iPhone 主畫面即可隱藏 Safari 網址列、全螢幕獨立執行，且免重簽永不過期。'
+            : '一鍵安裝至桌面，免下載 APK／免 App Store，享有全螢幕獨立視窗與離線快速啟動。'
+        ),
+        el(
+          'button',
+          {
+            className: 'btn btn-primary btn-full',
+            onClick: () => onTriggerInstall()
+          },
+          state.canNativeInstallPwa
+            ? '📲 立即安裝 App / 加入主畫面'
+            : isIosSafariBrowser()
+              ? '🍎 查看 iOS 加入主畫面圖文教學'
+              : '📲 安裝 App / 加入主畫面'
+        )
       )
     );
   }
@@ -871,24 +902,28 @@ function buildCollapsibleApiConfigCard(store, state) {
       'div',
       { style: { display: 'flex', flexDirection: 'column', gap: '10px', marginTop: '10px' } },
       el('div', { className: 'field' }, el('label', {}, '登入測試 URL'), loginUrlIn),
-      el(
-        'div',
-        { className: 'row-wrap' },
-        ...LOGIN_URL_PRESETS.map(([name, url]) =>
-          el('button', { className: 'chip', onClick: () => (loginUrlIn.value = url) }, name)
-        )
-      ),
+      LOGIN_URL_PRESETS.length > 0
+        ? el(
+            'div',
+            { className: 'row-wrap' },
+            ...LOGIN_URL_PRESETS.map(([name, url]) =>
+              el('button', { className: 'chip', onClick: () => (loginUrlIn.value = url) }, name)
+            )
+          )
+        : null,
       el('div', { className: 'field' }, el('label', {}, '登入 Body 範本'), loginBodyIn),
       el('div', { className: 'field' }, el('label', {}, 'Token 萃取欄位'), loginTokenFieldIn),
       el('div', { className: 'divider' }),
       el('div', { className: 'field' }, el('label', {}, '掃碼打卡送出 URL'), submitUrlIn),
-      el(
-        'div',
-        { className: 'row-wrap' },
-        ...SUBMIT_URL_PRESETS.map(([name, url]) =>
-          el('button', { className: 'chip', onClick: () => (submitUrlIn.value = url) }, name)
-        )
-      ),
+      SUBMIT_URL_PRESETS.length > 0
+        ? el(
+            'div',
+            { className: 'row-wrap' },
+            ...SUBMIT_URL_PRESETS.map(([name, url]) =>
+              el('button', { className: 'chip', onClick: () => (submitUrlIn.value = url) }, name)
+            )
+          )
+        : null,
       el(
         'div',
         { className: 'grid-2' },

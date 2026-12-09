@@ -1,9 +1,9 @@
 {
-  "name": "batchqrclient-ios-pwa",
+  "name": "batchqrclient-web",
   "version": "1.2.2",
   "private": true,
   "type": "module",
-  "description": "BatchQRClient v1.2.2 iOS Safari Progressive Web App (PWA) compatible with Android Secret Gist State Hub",
+  "description": "BatchQRClient Web v1.2.2 Cross-Platform PWA (Android & iOS) compatible with Secret Gist State Hub",
   "scripts": {
     "dev": "vite",
     "build": "vite build",

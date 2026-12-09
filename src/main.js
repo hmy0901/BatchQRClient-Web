@@ -3,8 +3,8 @@ import { APP_VERSION } from './core/constants.js';
 import { formatTimestamp } from './core/crypto.js';
 import { consumeGoogleOAuthCallback } from './core/googleAuth.js';
 import { AppStore } from './app/store.js';
-import { copyToClipboard, el } from './ui/dom.js';
-import { mountModal, openEnlargedQrModal } from './ui/modals.js';
+import { copyToClipboard, el, isIosSafariBrowser, isRunningStandalonePwa } from './ui/dom.js';
+import { mountModal, openEnlargedQrModal, openPwaInstallGuideModal } from './ui/modals.js';
 import { renderBindingView } from './ui/bindingView.js';
 import { renderScanView, stopMainScanCamera } from './ui/scanView.js';
 import { renderProfilesView } from './ui/profilesView.js';
@@ -26,6 +26,76 @@ let lastReleaseRef = null;
 let toastTimer = null;
 let currentToastEl = null;
 let lastToastId = 0;
+let deferredInstallPrompt = null;
+let pendingAutoInstallPrompt = false;
+
+async function triggerNativeInstallPrompt() {
+  if (!deferredInstallPrompt) return false;
+  const promptEvt = deferredInstallPrompt;
+  deferredInstallPrompt = null;
+  store.setState({ canNativeInstallPwa: false });
+  try {
+    await promptEvt.prompt();
+    const choice = await promptEvt.userChoice;
+    if (choice?.outcome === 'accepted') {
+      store.showToast('正在將 BatchQR 安裝至主畫面...');
+      return true;
+    }
+    return false;
+  } catch {
+    return false;
+  }
+}
+
+async function handleInstallButtonClick() {
+  if (isRunningStandalonePwa()) {
+    store.showToast('目前已於主畫面獨立模式運行');
+    return;
+  }
+  if (deferredInstallPrompt) {
+    const accepted = await triggerNativeInstallPrompt();
+    if (!accepted) {
+      store.showToast('已取消安裝，隨時可再次點擊安裝');
+    }
+    return;
+  }
+  openPwaInstallGuideModal({
+    isIos: isIosSafariBrowser(),
+    hasDeferredPrompt: false,
+    onTriggerNativeInstall: triggerNativeInstallPrompt,
+    onToast: (m) => store.showToast(m)
+  });
+}
+
+function setupPwaInstallListeners() {
+  window.addEventListener('beforeinstallprompt', (e) => {
+    e.preventDefault();
+    deferredInstallPrompt = e;
+    store.setState({ canNativeInstallPwa: true });
+
+    if (pendingAutoInstallPrompt && !isRunningStandalonePwa()) {
+      pendingAutoInstallPrompt = false;
+      // Attempt direct native prompt; if browser requires explicit click gesture, show 1-tap install modal
+      triggerNativeInstallPrompt().then((ok) => {
+        if (!ok && deferredInstallPrompt) {
+          openPwaInstallGuideModal({
+            isIos: false,
+            hasDeferredPrompt: true,
+            onTriggerNativeInstall: triggerNativeInstallPrompt,
+            onToast: (m) => store.showToast(m)
+          });
+        }
+      });
+    }
+  });
+
+  window.addEventListener('appinstalled', () => {
+    deferredInstallPrompt = null;
+    pendingAutoInstallPrompt = false;
+    store.setState({ canNativeInstallPwa: false });
+    store.showToast('✅ BatchQR 已成功加入主畫面！');
+  });
+}
 
 function registerServiceWorker() {
   if (!('serviceWorker' in navigator)) return;
@@ -350,7 +420,7 @@ function renderApp(state) {
     ? state.deviceBinding.boundEmail
     : state.isAdminUnlocked
       ? `@${state.adminUsername}`
-      : `v${APP_VERSION} · iOS PWA`;
+      : `v${APP_VERSION} · Web PWA`;
 
   const shell = el('div', { className: 'app-shell' });
 
@@ -359,7 +429,17 @@ function renderApp(state) {
     el(
       'header',
       { className: 'topbar' },
-      el('div', { style: { width: '38px' } }),
+      !isRunningStandalonePwa()
+        ? el(
+            'button',
+            {
+              className: 'btn btn-tonal btn-sm',
+              style: { padding: '5px 8px', fontSize: '11px', whiteSpace: 'nowrap' },
+              onClick: () => handleInstallButtonClick()
+            },
+            isIosSafariBrowser() ? '📲 安裝教學' : '📲 安裝'
+          )
+        : el('div', { style: { width: '38px' } }),
       el(
         'div',
         { className: 'topbar-title-group' },
@@ -382,6 +462,32 @@ function renderApp(state) {
 
   // Main View
   const mainEl = el('main', { className: `main-content ${unlocked ? '' : 'no-nav'}` });
+
+  // Persistent top cross-platform install banner when running in browser tab (not standalone)
+  if (!isRunningStandalonePwa()) {
+    mainEl.appendChild(
+      el(
+        'div',
+        { className: 'info-box primary row-between' },
+        el(
+          'div',
+          { className: 'small flex-1' },
+          isIosSafariBrowser()
+            ? '🍎 加入 iPhone 主畫面可全螢幕執行、免重簽永不過期'
+            : '📲 將 BatchQR 加入主畫面，享有全螢幕獨立 App 體驗'
+        ),
+        el(
+          'button',
+          {
+            className: 'btn btn-primary btn-sm',
+            onClick: () => handleInstallButtonClick()
+          },
+          state.canNativeInstallPwa ? '一鍵安裝' : isIosSafariBrowser() ? '安裝教學' : '加入主畫面'
+        )
+      )
+    );
+  }
+
   if (!unlocked) {
     mainEl.appendChild(renderBindingView(store, state));
   } else if (state.activeTab === 'scan') {
@@ -389,7 +495,7 @@ function renderApp(state) {
   } else if (state.activeTab === 'profiles') {
     mainEl.appendChild(renderProfilesView(store, state));
   } else {
-    mainEl.appendChild(renderSettingsView(store, state));
+    mainEl.appendChild(renderSettingsView(store, state, { onTriggerInstall: handleInstallButtonClick }));
   }
   shell.appendChild(mainEl);
 
@@ -435,8 +541,13 @@ function renderApp(state) {
 }
 
 async function bootstrap() {
+  setupPwaInstallListeners();
   registerServiceWorker();
   store.subscribe(renderApp);
+
+  const initialParams = new URLSearchParams(window.location.search || '');
+  const wantsInstall = initialParams.get('install') === '1';
+
   await store.init();
 
   // Background non-blocking sync of remote config.json (corsProxyUrl)
@@ -454,6 +565,53 @@ async function bootstrap() {
 
   // Handle ?id=<shareId> and ?code=<BQR...> query parameters
   await store.handleUrlParamsOnStartup(window.location.search);
+
+  // Handle ?install=1 cross-platform install trigger & iOS visual guide
+  if (wantsInstall && !isRunningStandalonePwa()) {
+    try {
+      const cleaned = new URL(window.location.href);
+      cleaned.searchParams.delete('install');
+      window.history.replaceState(null, '', `${cleaned.pathname}${cleaned.search}`);
+    } catch {
+      // Ignore
+    }
+
+    if (isIosSafariBrowser()) {
+      openPwaInstallGuideModal({
+        isIos: true,
+        hasDeferredPrompt: false,
+        onToast: (m) => store.showToast(m)
+      });
+    } else if (deferredInstallPrompt) {
+      openPwaInstallGuideModal({
+        isIos: false,
+        hasDeferredPrompt: true,
+        onTriggerNativeInstall: triggerNativeInstallPrompt,
+        onToast: (m) => store.showToast(m)
+      });
+    } else {
+      pendingAutoInstallPrompt = true;
+      // Show helpful guide if beforeinstallprompt does not fire within 1.2s (e.g. desktop or already installed)
+      setTimeout(() => {
+        if (pendingAutoInstallPrompt && !deferredInstallPrompt && !isRunningStandalonePwa()) {
+          pendingAutoInstallPrompt = false;
+          openPwaInstallGuideModal({
+            isIos: isIosSafariBrowser(),
+            hasDeferredPrompt: false,
+            onTriggerNativeInstall: triggerNativeInstallPrompt,
+            onToast: (m) => store.showToast(m)
+          });
+        }
+      }, 1200);
+    }
+  } else if (isIosSafariBrowser() && !window.sessionStorage.getItem('bqr_ios_guide_shown')) {
+    window.sessionStorage.setItem('bqr_ios_guide_shown', '1');
+    openPwaInstallGuideModal({
+      isIos: true,
+      hasDeferredPrompt: false,
+      onToast: (m) => store.showToast(m)
+    });
+  }
 }
 
 bootstrap();

@@ -302,3 +302,91 @@ export function openInlineQrScannerModal({
     { onClose: stopScanner }
   );
 }
+
+/**
+ * Cross-platform PWA Install Guide & Trigger Modal:
+ * - On Android Chrome/Edge (when beforeinstallprompt is available): offers 1-tap native install prompt.
+ * - On iOS Safari: shows clear step-by-step visual guide (Share button -> Add to Home Screen -> Add).
+ */
+export function openPwaInstallGuideModal({
+  isIos = false,
+  hasDeferredPrompt = false,
+  onTriggerNativeInstall = async () => false,
+  onToast = () => {}
+} = {}) {
+  return mountModal((close) => {
+    const stepsContent = isIos
+      ? el(
+          'div',
+          { style: { display: 'flex', flexDirection: 'column', gap: '10px' } },
+          el(
+            'div',
+            { className: 'info-box primary small' },
+            '因 iOS 系統安全限制，Safari 不允許網頁自動彈出加入主畫面視窗，請依以下 3 步驟即可像原生 App 一樣全螢幕永久運行（免重簽、永不過期）：'
+          ),
+          el(
+            'div',
+            { className: 'list-item' },
+            el('div', { style: { fontWeight: '700' } }, '步驟 1：點擊 Safari 下方「分享」按鈕 ⬆️'),
+            el('div', { className: 'small muted' }, '請確認您正使用 iPhone 內建的 Safari 瀏覽器開啟本頁，點擊底部工具列中間的方形向上箭頭圖示。')
+          ),
+          el(
+            'div',
+            { className: 'list-item' },
+            el('div', { style: { fontWeight: '700' } }, '步驟 2：點選「加入主畫面」➕'),
+            el('div', { className: 'small muted' }, '在分享選單中往下滑，找到並點擊「加入主畫面 (Add to Home Screen)」。')
+          ),
+          el(
+            'div',
+            { className: 'list-item' },
+            el('div', { style: { fontWeight: '700' } }, '步驟 3：點擊右上角「新增」✅'),
+            el('div', { className: 'small muted' }, '回到 iPhone 桌面點擊「BatchQR」圖示啟動，即享全螢幕無網址列體驗。')
+          )
+        )
+      : el(
+          'div',
+          { style: { display: 'flex', flexDirection: 'column', gap: '10px' } },
+          hasDeferredPrompt
+            ? el(
+                'div',
+                { className: 'info-box success small' },
+                '您的瀏覽器支援一鍵原生安裝！點擊下方按鈕即可立刻喚起系統「安裝應用程式」對話框，將 BatchQR 加入桌面。'
+              )
+            : el(
+                'div',
+                { className: 'info-box primary small' },
+                '請點擊瀏覽器右上角選單（⋮）→ 選擇「安裝應用程式」或「加到主畫面」即可像原生 App 般全螢幕執行。'
+              ),
+          hasDeferredPrompt
+            ? el(
+                'button',
+                {
+                  className: 'btn btn-primary btn-full',
+                  onClick: async () => {
+                    const accepted = await onTriggerNativeInstall();
+                    if (accepted) {
+                      close();
+                    } else {
+                      onToast('已取消安裝，隨時可由頂部或設定頁再次安裝');
+                    }
+                  }
+                },
+                '📲 立即安裝到主畫面'
+              )
+            : null
+        );
+
+    return el(
+      'div',
+      { className: 'modal-card' },
+      el(
+        'div',
+        { className: 'row-between' },
+        el('h3', { className: 'card-title', style: { margin: 0 } }, isIos ? '🍎 iOS Safari 加入主畫面教學' : '📲 安裝 App / 加入主畫面'),
+        el('button', { className: 'icon-btn', onClick: close }, '✕')
+      ),
+      stepsContent,
+      el('button', { className: 'btn btn-outline btn-full', onClick: close }, '我知道了')
+    );
+  });
+}
