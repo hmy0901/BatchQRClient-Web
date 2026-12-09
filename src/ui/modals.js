@@ -1,4 +1,5 @@
 import { el, copyToClipboard } from './dom.js';
+import { icon } from './icons.js';
 import {
   decodeQrFromImageFile,
   downloadQrPng,
@@ -36,11 +37,11 @@ export function openConfirmModal({ title, message, confirmLabel = '確認', dang
       'div',
       { className: 'modal-card' },
       el('h3', { className: 'card-title' }, title),
-      el('div', { className: 'muted' }, message),
+      el('div', { className: 'muted body-small' }, message),
       el(
         'div',
         { className: 'row', style: { justifyContent: 'flex-end', marginTop: '4px' } },
-        el('button', { className: 'btn btn-outline', onClick: close }, '取消'),
+        el('button', { className: 'btn btn-text', onClick: close }, '取消'),
         el(
           'button',
           {
@@ -59,6 +60,7 @@ export function openConfirmModal({ title, message, confirmLabel = '確認', dang
 
 /**
  * High-contrast Enlarged QR Modal with Fullscreen zoom, PNG export, Copy, and optional live countdown.
+ * Aligned with Android EnlargedQrModalDialog.
  */
 export function openEnlargedQrModal({
   title,
@@ -86,7 +88,11 @@ export function openEnlargedQrModal({
   );
 
   const countdownBadge = expiresAtMs
-    ? el('div', { className: 'badge badge-warning', style: { alignSelf: 'center', fontSize: '13px', padding: '5px 12px' } }, '計算倒數中...')
+    ? el(
+        'div',
+        { className: 'badge badge-warning mono', style: { alignSelf: 'center', fontSize: '13px', padding: '5px 12px' } },
+        '計算倒數中...'
+      )
     : null;
 
   renderQrToDataUrl(qrContent, 960).then((url) => {
@@ -128,10 +134,12 @@ export function openEnlargedQrModal({
       if (expiresAtMs && countdownBadge) {
         const updateCountdown = () => {
           const left = Math.max(0, Math.ceil((expiresAtMs - Date.now()) / 1000));
-          countdownBadge.textContent = `剩餘有效時間：${left} 秒`;
+          const mins = String(Math.floor(left / 60)).padStart(2, '0');
+          const secs = String(left % 60).padStart(2, '0');
+          countdownBadge.textContent = `剩餘有效時間：${mins}:${secs}（${left} 秒）`;
           if (left <= 0) {
             doClose();
-            onToast('臨時更新授權已到期自動關閉');
+            onToast('授權碼已到期自動關閉');
           }
         };
         updateCountdown();
@@ -141,8 +149,8 @@ export function openEnlargedQrModal({
       return el(
         'div',
         { className: 'modal-card', style: { alignItems: 'center' } },
-        el('h3', { className: 'card-title', style: { width: '100%' } }, title),
-        subtitle ? el('div', { className: 'muted', style: { width: '100%' } }, subtitle) : null,
+        el('h3', { className: 'card-title', style: { width: '100%' } }, icon('qr_code', 20), title),
+        subtitle ? el('div', { className: 'muted body-small', style: { width: '100%' } }, subtitle) : null,
         countdownBadge,
         qrFrame,
         el('div', { className: 'small muted' }, '點擊 QR 碼可全螢幕高對比放大'),
@@ -152,12 +160,13 @@ export function openEnlargedQrModal({
           el(
             'button',
             {
-              className: 'btn btn-tonal',
+              className: 'btn btn-outline',
               onClick: async () => {
                 const ok = await copyToClipboard(copyValue || qrContent);
                 onToast(ok ? `已${copyLabel}` : '複製失敗，請手動選取');
               }
             },
+            icon('copy', 16),
             copyLabel
           ),
           el(
@@ -173,10 +182,11 @@ export function openEnlargedQrModal({
                 }
               }
             },
-            '儲存 PNG 圖片'
+            icon('download', 16),
+            '儲存圖片'
           )
         ),
-        el('button', { className: 'btn btn-primary btn-full', onClick: doClose }, '關閉')
+        el('button', { className: 'btn btn-primary btn-full', onClick: doClose }, '完成')
       );
     },
     { onClose: cleanup }
@@ -189,17 +199,17 @@ export function openEnlargedQrModal({
  * Inline QR Scanner Modal supporting:
  * 1) Live HTML5 rear camera scan
  * 2) Gallery photo QR image upload
- * 3) Manual paste of BQR* code
+ * 3) Manual paste of BQR2 / BQR2A / BQRS / BQRA code
  */
 export function openInlineQrScannerModal({
   title = '掃描或貼上授權碼',
-  placeholder = '貼上 BQR2 / BQR2A / BQRS / BQRA / BQRU 代碼...',
+  placeholder = '貼上 BQR2 / BQR2A / BQRS / BQRA 代碼...',
   onCodeDetected,
   onToast = () => {}
 }) {
   let scanner = null;
   const videoEl = el('video', { className: 'camera-video', playsinline: true, muted: true });
-  const statusEl = el('div', { className: 'camera-pill' }, '正在啟動相機...');
+  const statusEl = el('div', { className: 'camera-pill camera-pill-active' }, '正在啟動相機...');
   const pasteInput = el('textarea', {
     className: 'textarea mono',
     rows: 3,
@@ -254,28 +264,30 @@ export function openInlineQrScannerModal({
           statusEl.textContent = '請將鏡頭對準 QR 碼';
         })
         .catch((err) => {
-          statusEl.textContent = err?.message || '相機啟動失敗，請使用相簿或貼上';
+          statusEl.className = 'camera-pill';
+          statusEl.textContent = err?.message || '相機啟動失敗，請改用相簿或貼上';
         });
 
       return el(
         'div',
         { className: 'modal-card' },
-        el('h3', { className: 'card-title' }, title),
+        el('h3', { className: 'card-title' }, icon('qr_scanner', 20), title),
         el(
           'div',
-          { className: 'camera-box', style: { height: '215px' } },
+          { className: 'camera-box', style: { height: '210px' } },
           videoEl,
-          el('div', { className: 'camera-reticle', style: { width: '140px', height: '140px' } }),
+          el('div', { className: 'camera-reticle', style: { width: '130px', height: '130px' } }),
           el('div', { className: 'camera-overlay-top' }, statusEl)
         ),
         fileInput,
         el(
           'button',
           {
-            className: 'btn btn-tonal btn-full',
+            className: 'btn btn-outline btn-full',
             onClick: () => fileInput.click()
           },
-          '從相簿選取 QR 碼圖片辨識'
+          icon('photo_library', 18),
+          '從相簿選擇 QR 圖片'
         ),
         el('div', { className: 'divider' }),
         el(
@@ -287,7 +299,7 @@ export function openInlineQrScannerModal({
         el(
           'div',
           { className: 'row', style: { justifyContent: 'flex-end' } },
-          el('button', { className: 'btn btn-outline', onClick: close }, '取消'),
+          el('button', { className: 'btn btn-text', onClick: close }, '取消'),
           el(
             'button',
             {
@@ -304,9 +316,7 @@ export function openInlineQrScannerModal({
 }
 
 /**
- * Cross-platform PWA Install Guide & Trigger Modal:
- * - On Android Chrome/Edge (when beforeinstallprompt is available): offers 1-tap native install prompt.
- * - On iOS Safari: shows clear step-by-step visual guide (Share button -> Add to Home Screen -> Add).
+ * Cross-platform PWA Install Guide & Trigger Modal
  */
 export function openPwaInstallGuideModal({
   isIos = false,
@@ -318,34 +328,34 @@ export function openPwaInstallGuideModal({
     const stepsContent = isIos
       ? el(
           'div',
-          { style: { display: 'flex', flexDirection: 'column', gap: '10px' } },
+          { className: 'col' },
           el(
             'div',
             { className: 'info-box primary small' },
-            '因 iOS 系統安全限制，Safari 不允許網頁自動彈出加入主畫面視窗，請依以下 3 步驟即可像原生 App 一樣全螢幕永久運行（免重簽、永不過期）：'
+            '因 iOS 系統安全限制，Safari 不允許網頁自動彈出加入主畫面視窗，請依以下 3 步驟即可如原生 App 般全螢幕永久運行（免重簽、永不過期）：'
           ),
           el(
             'div',
             { className: 'list-item' },
-            el('div', { style: { fontWeight: '700' } }, '步驟 1：點擊 Safari 下方「分享」按鈕 ⬆️'),
-            el('div', { className: 'small muted' }, '請確認您正使用 iPhone 內建的 Safari 瀏覽器開啟本頁，點擊底部工具列中間的方形向上箭頭圖示。')
+            el('div', { className: 'title-small' }, '步驟 1：點擊 Safari 下方「分享」按鈕'),
+            el('div', { className: 'small muted' }, '請確認您正使用 iPhone 內建的 Safari 瀏覽器開啟本頁，點擊底部工具列中間的分享圖示。')
           ),
           el(
             'div',
             { className: 'list-item' },
-            el('div', { style: { fontWeight: '700' } }, '步驟 2：點選「加入主畫面」➕'),
+            el('div', { className: 'title-small' }, '步驟 2：點選「加入主畫面」'),
             el('div', { className: 'small muted' }, '在分享選單中往下滑，找到並點擊「加入主畫面 (Add to Home Screen)」。')
           ),
           el(
             'div',
             { className: 'list-item' },
-            el('div', { style: { fontWeight: '700' } }, '步驟 3：點擊右上角「新增」✅'),
+            el('div', { className: 'title-small' }, '步驟 3：點擊右上角「新增」'),
             el('div', { className: 'small muted' }, '回到 iPhone 桌面點擊「BatchQR」圖示啟動，即享全螢幕無網址列體驗。')
           )
         )
       : el(
           'div',
-          { style: { display: 'flex', flexDirection: 'column', gap: '10px' } },
+          { className: 'col' },
           hasDeferredPrompt
             ? el(
                 'div',
@@ -371,7 +381,8 @@ export function openPwaInstallGuideModal({
                     }
                   }
                 },
-                '📲 立即安裝到主畫面'
+                icon('install_mobile', 18),
+                '立即安裝到主畫面'
               )
             : null
         );
@@ -382,8 +393,13 @@ export function openPwaInstallGuideModal({
       el(
         'div',
         { className: 'row-between' },
-        el('h3', { className: 'card-title', style: { margin: 0 } }, isIos ? '🍎 iOS Safari 加入主畫面教學' : '📲 安裝 App / 加入主畫面'),
-        el('button', { className: 'icon-btn', onClick: close }, '✕')
+        el(
+          'h3',
+          { className: 'card-title' },
+          icon('install_mobile', 20),
+          isIos ? 'iOS Safari 加入主畫面教學' : '安裝 App / 加入主畫面'
+        ),
+        el('button', { className: 'icon-btn icon-btn-sm', onClick: close, title: '關閉' }, icon('close', 18))
       ),
       stepsContent,
       el('button', { className: 'btn btn-outline btn-full', onClick: close }, '我知道了')

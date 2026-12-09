@@ -3,7 +3,8 @@ import { APP_VERSION } from './core/constants.js';
 import { formatTimestamp } from './core/crypto.js';
 import { consumeGoogleOAuthCallback } from './core/googleAuth.js';
 import { AppStore } from './app/store.js';
-import { copyToClipboard, el, isIosSafariBrowser, isRunningStandalonePwa } from './ui/dom.js';
+import { copyToClipboard, createSpinner, el, isIosSafariBrowser, isRunningStandalonePwa } from './ui/dom.js';
+import { icon } from './ui/icons.js';
 import { mountModal, openEnlargedQrModal, openPwaInstallGuideModal } from './ui/modals.js';
 import { renderBindingView } from './ui/bindingView.js';
 import { renderScanView, stopMainScanCamera } from './ui/scanView.js';
@@ -21,8 +22,6 @@ let activePendingConfirmClose = null;
 let lastPendingConfirmVal = null;
 let activeImportedSummaryClose = null;
 let lastImportedSummaryRef = null;
-let activeReleaseModalClose = null;
-let lastReleaseRef = null;
 let toastTimer = null;
 let currentToastEl = null;
 let lastToastId = 0;
@@ -75,7 +74,6 @@ function setupPwaInstallListeners() {
 
     if (pendingAutoInstallPrompt && !isRunningStandalonePwa()) {
       pendingAutoInstallPrompt = false;
-      // Attempt direct native prompt; if browser requires explicit click gesture, show 1-tap install modal
       triggerNativeInstallPrompt().then((ok) => {
         if (!ok && deferredInstallPrompt) {
           openPwaInstallGuideModal({
@@ -93,7 +91,7 @@ function setupPwaInstallListeners() {
     deferredInstallPrompt = null;
     pendingAutoInstallPrompt = false;
     store.setState({ canNativeInstallPwa: false });
-    store.showToast('✅ BatchQR 已成功加入主畫面！');
+    store.showToast('BatchQR 已成功加入主畫面！');
   });
 }
 
@@ -120,7 +118,7 @@ function registerServiceWorker() {
 }
 
 function syncReactiveModals(state) {
-  // 1. Enlarged High-Contrast QR Modal (BQR2 / BQRS / BQRA / BQRU)
+  // 1. Enlarged High-Contrast QR Modal (BQR2 / BQR2A / BQRS / BQRA)
   if (state.activeQrModal !== lastQrModalRef) {
     if (activeQrModalClose) {
       activeQrModalClose();
@@ -143,7 +141,7 @@ function syncReactiveModals(state) {
     }
   }
 
-  // 2. GitHub Device Flow Modal
+  // 2. GitHub Device Flow Modal (aligned with MainActivity.kt)
   if (state.activeDeviceFlow !== lastDeviceFlowRef) {
     if (activeDeviceFlowClose) {
       activeDeviceFlowClose();
@@ -158,12 +156,23 @@ function syncReactiveModals(state) {
             'div',
             { className: 'modal-card', style: { alignItems: 'center', textAlign: 'center' } },
             el('h3', { className: 'card-title' }, 'GitHub Device Flow 授權'),
-            el('div', { className: 'small muted' }, '請複製下方 8 碼驗證碼並前往 GitHub 頁面完成授權（支援 2FA）：'),
+            el(
+              'div',
+              { className: 'body-small muted' },
+              '請點擊下方按鈕複製 8 碼驗證碼並前往 GitHub 頁面輸入授權（支援帳密與 2FA）：'
+            ),
             el(
               'div',
               {
                 className: 'info-box primary mono',
-                style: { width: '100%', fontSize: '26px', fontWeight: '800', letterSpacing: '3px', padding: '14px' }
+                style: {
+                  width: '100%',
+                  fontSize: '26px',
+                  fontWeight: '700',
+                  letterSpacing: '3px',
+                  padding: '14px 16px',
+                  borderRadius: '12px'
+                }
               },
               dev.userCode
             ),
@@ -177,19 +186,30 @@ function syncReactiveModals(state) {
                   window.open(dev.verificationUri, '_blank', 'noopener');
                 }
               },
-              '📋 複製驗證碼並開啟 GitHub 授權頁'
+              icon('copy', 18),
+              icon('open_in_browser', 18),
+              '複製驗證碼並開啟瀏覽器'
             ),
-            el('div', { className: 'small muted' }, '等待瀏覽器完成授權輪詢中...'),
             el(
-              'button',
-              {
-                className: 'btn btn-outline btn-full',
-                onClick: () => {
-                  close();
-                  store.cancelGitHubDeviceFlow();
-                }
-              },
-              '取消'
+              'div',
+              { className: 'row', style: { justifyContent: 'center', color: 'var(--md-on-surface-variant)' } },
+              createSpinner(16),
+              el('span', { className: 'small' }, '等待瀏覽器完成授權輪詢中...')
+            ),
+            el(
+              'div',
+              { className: 'row', style: { width: '100%', justifyContent: 'flex-end' } },
+              el(
+                'button',
+                {
+                  className: 'btn btn-text',
+                  onClick: () => {
+                    close();
+                    store.cancelGitHubDeviceFlow();
+                  }
+                },
+                '取消'
+              )
             )
           ),
         {
@@ -205,7 +225,7 @@ function syncReactiveModals(state) {
     }
   }
 
-  // 3. Pending Confirm QR Modal
+  // 3. Pending Confirm QR Modal (aligned with ScanScreen.kt)
   if (state.pendingConfirmQr !== lastPendingConfirmVal) {
     if (activePendingConfirmClose) {
       activePendingConfirmClose();
@@ -216,7 +236,7 @@ function syncReactiveModals(state) {
       const enabledCount = state.profiles.filter((p) => p.enabled).length;
       const ta = el('textarea', {
         className: 'textarea mono',
-        rows: 4,
+        rows: 3,
         value: state.pendingConfirmQr
       });
       activePendingConfirmClose = mountModal(
@@ -225,16 +245,20 @@ function syncReactiveModals(state) {
             'div',
             { className: 'modal-card' },
             el('h3', { className: 'card-title' }, '確認送出 QR Code'),
-            el('div', { className: 'small muted' }, `即將送出給 ${enabledCount} 組已啟用的設定檔：`),
-            ta,
-            el('div', { className: 'small muted mono' }, `目標 URL：${state.apiConfig.submitUrl}`),
+            el('div', { className: 'body-small muted' }, `即將並行送出給 ${enabledCount} 組已啟用的設定檔：`),
+            el('div', { className: 'field' }, el('label', {}, 'QR Code 內容（可編輯）'), ta),
+            el(
+              'div',
+              { className: 'label-small muted mono clamp-2' },
+              `目標 URL：${state.apiConfig.submitUrl || '(尚未同步)'}`
+            ),
             el(
               'div',
               { className: 'row', style: { justifyContent: 'flex-end' } },
               el(
                 'button',
                 {
-                  className: 'btn btn-outline',
+                  className: 'btn btn-text',
                   onClick: () => {
                     close();
                     store.dismissPendingConfirm();
@@ -269,7 +293,7 @@ function syncReactiveModals(state) {
     }
   }
 
-  // 4. Imported Cloud Share Summary Modal
+  // 4. Imported Cloud Share Summary Modal (aligned with MainActivity.kt)
   if (state.importedShareSummary !== lastImportedSummaryRef) {
     if (activeImportedSummaryClose) {
       activeImportedSummaryClose();
@@ -283,31 +307,43 @@ function syncReactiveModals(state) {
           el(
             'div',
             { className: 'modal-card' },
-            el('h3', { className: 'card-title' }, `✅ 已匯入 ${sum.importedAccounts.length} 組雲端受控帳號`),
-            el('div', { className: 'small', style: { color: 'var(--primary)', fontWeight: '600' } }, `由 ${sum.sharedByEmail} 分享 · 憑證 ${sum.shareId}`),
+            el('h3', { className: 'card-title' }, `已匯入 ${sum.importedAccounts.length} 組雲端受控帳號`),
             el(
               'div',
-              { className: 'small muted' },
-              `有效期限：${formatTimestamp(sum.shareExp)}（本機不儲存密碼，打卡時即時向雲端解密）`
+              { className: 'small', style: { color: 'var(--md-primary)', fontWeight: '600' } },
+              `由 ${sum.sharedByEmail} 分享 · 憑證 ${sum.shareId}`
             ),
-            ...sum.importedAccounts.map((acc) =>
-              el(
-                'div',
-                { className: 'list-item' },
-                el('div', { style: { fontWeight: '600' } }, acc.label),
-                el('div', { className: 'small mono muted' }, `帳號：${acc.username || '(未填)'}`)
+            el(
+              'div',
+              { className: 'label-small muted' },
+              `有效期限：${formatTimestamp(sum.shareExp)}（本機不儲存密碼，打卡時即時雲端解密）`
+            ),
+            el(
+              'div',
+              { className: 'col' },
+              ...sum.importedAccounts.map((acc) =>
+                el(
+                  'div',
+                  { className: 'info-box' },
+                  el('div', { className: 'title-small' }, acc.label),
+                  el('div', { className: 'label-small mono muted' }, `學號 / 帳號：${acc.username || '(未填)'}`)
+                )
               )
             ),
             el(
-              'button',
-              {
-                className: 'btn btn-primary btn-full',
-                onClick: () => {
-                  close();
-                  store.setState({ importedShareSummary: null, activeTab: 'profiles' });
-                }
-              },
-              '前往設定檔管理'
+              'div',
+              { className: 'row', style: { justifyContent: 'flex-end' } },
+              el(
+                'button',
+                {
+                  className: 'btn btn-primary',
+                  onClick: () => {
+                    close();
+                    store.setState({ importedShareSummary: null, activeTab: 'profiles' });
+                  }
+                },
+                '太好了'
+              )
             )
           ),
         {
@@ -323,57 +359,7 @@ function syncReactiveModals(state) {
     }
   }
 
-  // 5. Release Info Modal
-  if (state.availableRelease !== lastReleaseRef) {
-    if (activeReleaseModalClose) {
-      activeReleaseModalClose();
-      activeReleaseModalClose = null;
-    }
-    lastReleaseRef = state.availableRelease;
-    if (state.availableRelease) {
-      const rel = state.availableRelease;
-      activeReleaseModalClose = mountModal(
-        (close) =>
-          el(
-            'div',
-            { className: 'modal-card' },
-            el('h3', { className: 'card-title' }, `發現版本 ${rel.tagName}`),
-            el('div', { className: 'small', style: { color: 'var(--primary)' } }, `目前 PWA 版本：v${APP_VERSION}`),
-            rel.releaseNotes
-              ? el('div', { className: 'info-box small', style: { whiteSpace: 'pre-wrap', maxHeight: '200px', overflow: 'auto' } }, rel.releaseNotes)
-              : null,
-            el(
-              'div',
-              { className: 'row', style: { justifyContent: 'flex-end' } },
-              el('button', { className: 'btn btn-outline', onClick: close }, '關閉'),
-              rel.browserDownloadUrl
-                ? el(
-                    'a',
-                    {
-                      className: 'btn btn-primary',
-                      href: rel.browserDownloadUrl,
-                      target: '_blank',
-                      rel: 'noopener'
-                    },
-                    '開啟 Release / 下載'
-                  )
-                : null
-            )
-          ),
-        {
-          onClose: () => {
-            activeReleaseModalClose = null;
-            lastReleaseRef = null;
-            if (store.state.availableRelease) {
-              store.setState({ availableRelease: null });
-            }
-          }
-        }
-      );
-    }
-  }
-
-  // 6. Toast Snackbar
+  // 5. Material 3 Snackbar Toast
   if (state.toastMessage && state.toastId !== lastToastId) {
     lastToastId = state.toastId;
     if (currentToastEl) currentToastEl.remove();
@@ -396,25 +382,29 @@ function renderApp(state) {
     appRoot.appendChild(
       el(
         'div',
-        { className: 'app-shell', style: { justifyContent: 'center', alignItems: 'center', padding: '32px' } },
-        el('div', { className: 'muted' }, '載入 BatchQRClient PWA 中...')
+        { className: 'app-shell', style: { justifyContent: 'center', alignItems: 'center', padding: '32px', gap: '12px' } },
+        createSpinner(24),
+        el('div', { className: 'muted' }, '載入 BatchQRClient Web...')
       )
     );
     return;
   }
 
   const unlocked = store.isUnlocked();
+  const isSettings = unlocked && state.activeTab === 'settings';
+  const showBottomNav = unlocked && !isSettings;
+
   if (!unlocked || state.activeTab !== 'scan') {
     stopMainScanCamera();
   }
 
   const pageTitle = !unlocked
     ? '裝置綁定驗證'
-    : state.activeTab === 'scan'
-      ? '掃碼執行'
-      : state.activeTab === 'profiles'
-        ? '設定檔管理'
-        : '設定';
+    : isSettings
+      ? '設定'
+      : state.activeTab === 'scan'
+        ? '掃碼執行'
+        : '設定檔管理';
 
   const identitySub = state.deviceBinding.isBound
     ? state.deviceBinding.boundEmail
@@ -424,62 +414,87 @@ function renderApp(state) {
 
   const shell = el('div', { className: 'app-shell' });
 
-  // Top App Bar
+  // CenterAlignedTopAppBar (matching MainActivity.kt)
+  const leftSlot = isSettings
+    ? el(
+        'button',
+        {
+          className: 'icon-btn',
+          title: '返回',
+          onClick: () => store.setActiveTab(state.previousTab === 'profiles' ? 'profiles' : 'scan')
+        },
+        icon('arrow_back', 22)
+      )
+    : !isRunningStandalonePwa()
+      ? el(
+          'button',
+          {
+            className: 'btn btn-tonal btn-xs',
+            onClick: () => handleInstallButtonClick()
+          },
+          icon('install_mobile', 15),
+          isIosSafariBrowser() ? '安裝教學' : '安裝'
+        )
+      : el('div', { style: { width: '40px' } });
+
+  const rightSlot =
+    unlocked && !isSettings
+      ? el(
+          'button',
+          {
+            className: 'icon-btn',
+            title: '設定',
+            onClick: () => store.setActiveTab('settings')
+          },
+          icon('settings', 22)
+        )
+      : el('div', { style: { width: '40px' } });
+
   shell.appendChild(
     el(
       'header',
       { className: 'topbar' },
-      !isRunningStandalonePwa()
-        ? el(
-            'button',
-            {
-              className: 'btn btn-tonal btn-sm',
-              style: { padding: '5px 8px', fontSize: '11px', whiteSpace: 'nowrap' },
-              onClick: () => handleInstallButtonClick()
-            },
-            isIosSafariBrowser() ? '📲 安裝教學' : '📲 安裝'
-          )
-        : el('div', { style: { width: '38px' } }),
+      el('div', { className: 'topbar-slot-left' }, leftSlot),
       el(
         'div',
         { className: 'topbar-title-group' },
-        el('div', { className: 'topbar-title' }, `BatchQRClient · ${pageTitle}`),
+        el(
+          'div',
+          { className: 'topbar-title-row' },
+          el('img', { src: './icons/icon.svg', alt: 'BatchQRClient 圖示', className: 'topbar-logo' }),
+          el('div', { className: 'topbar-title' }, `BatchQRClient · ${pageTitle}`)
+        ),
         el('div', { className: 'topbar-sub' }, identitySub)
       ),
-      unlocked
-        ? el(
-            'button',
-            {
-              className: 'icon-btn',
-              title: '設定',
-              onClick: () => store.setActiveTab(state.activeTab === 'settings' ? 'scan' : 'settings')
-            },
-            state.activeTab === 'settings' ? '✕' : '⚙️'
-          )
-        : el('div', { style: { width: '38px' } })
+      el('div', { className: 'topbar-slot-right' }, rightSlot)
     )
   );
 
   // Main View
-  const mainEl = el('main', { className: `main-content ${unlocked ? '' : 'no-nav'}` });
+  const mainEl = el('main', { className: `main-content ${showBottomNav ? '' : 'no-nav'}` });
 
-  // Persistent top cross-platform install banner when running in browser tab (not standalone)
-  if (!isRunningStandalonePwa()) {
+  // Persistent web-only install banner when running in browser tab (not standalone & not in settings where dedicated card exists)
+  if (!isRunningStandalonePwa() && !isSettings) {
     mainEl.appendChild(
       el(
         'div',
         { className: 'info-box primary row-between' },
         el(
           'div',
-          { className: 'small flex-1' },
-          isIosSafariBrowser()
-            ? '🍎 加入 iPhone 主畫面可全螢幕執行、免重簽永不過期'
-            : '📲 將 BatchQR 加入主畫面，享有全螢幕獨立 App 體驗'
+          { className: 'row flex-1' },
+          icon('install_mobile', 18),
+          el(
+            'div',
+            { className: 'small flex-1' },
+            isIosSafariBrowser()
+              ? '加入 iPhone 主畫面可全螢幕執行、免重簽永不過期'
+              : '將 BatchQR 加入主畫面，享有全螢幕獨立 App 體驗'
+          )
         ),
         el(
           'button',
           {
-            className: 'btn btn-primary btn-sm',
+            className: 'btn btn-primary btn-xs',
             onClick: () => handleInstallButtonClick()
           },
           state.canNativeInstallPwa ? '一鍵安裝' : isIosSafariBrowser() ? '安裝教學' : '加入主畫面'
@@ -499,8 +514,8 @@ function renderApp(state) {
   }
   shell.appendChild(mainEl);
 
-  // Bottom Navigation (only when unlocked: Scan + Profiles; Settings is in top-right gear icon)
-  if (unlocked) {
+  // Material 3 2-tab Bottom NavigationBar (hidden when unbound or in Settings, matching MainActivity.kt)
+  if (showBottomNav) {
     shell.appendChild(
       el(
         'nav',
@@ -511,7 +526,7 @@ function renderApp(state) {
             className: `nav-item ${state.activeTab === 'scan' ? 'active' : ''}`,
             onClick: () => store.setActiveTab('scan')
           },
-          el('span', { style: { fontSize: '18px' } }, '📷'),
+          el('span', { className: 'nav-indicator' }, icon('qr_scanner', 22)),
           el('span', {}, '掃碼執行')
         ),
         el(
@@ -520,7 +535,7 @@ function renderApp(state) {
             className: `nav-item ${state.activeTab === 'profiles' ? 'active' : ''}`,
             onClick: () => store.setActiveTab('profiles')
           },
-          el('span', { style: { fontSize: '18px' } }, '👥'),
+          el('span', { className: 'nav-indicator' }, icon('group', 22)),
           el('span', {}, `設定檔 (${state.profiles.length})`)
         )
       )
@@ -582,7 +597,6 @@ async function bootstrap() {
       });
     } else {
       pendingAutoInstallPrompt = true;
-      // Show helpful guide if beforeinstallprompt does not fire within 1.2s (e.g. desktop or already installed)
       setTimeout(() => {
         if (pendingAutoInstallPrompt && !deferredInstallPrompt && !isRunningStandalonePwa()) {
           pendingAutoInstallPrompt = false;

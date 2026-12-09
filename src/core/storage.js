@@ -26,6 +26,7 @@ const LS_KEYS = {
   API_CONFIG_REPO: 'bqr_api_config_repo',
   API_CONFIG_PATH: 'bqr_api_config_path',
   API_READONLY_TOKEN: 'bqr_api_readonly_token',
+  PRIVATE_API_SYNCED_AT: 'bqr_private_api_synced_at',
   MY_SHARE_IDS: 'bqr_my_share_ids_json'
 };
 
@@ -293,11 +294,18 @@ export function loadPwaSettings() {
     const lockCustomCorsProxy = Boolean(parsed.lockCustomCorsProxy);
     const storedUrl = String(parsed.corsProxyUrl || '').trim();
     const resolvedUrl = storedUrl || (lockCustomCorsProxy ? '' : FALLBACK_CORS_PROXY_URL);
+    const zoomStartupMode =
+      parsed.zoomStartupMode === 'FIXED_CUSTOM' ? 'FIXED_CUSTOM' : 'REMEMBER_LAST';
+    const lastZoomRatio = clampFloat(parsed.lastZoomRatio, 1.0, 10.0, 1.0);
+    const defaultZoomRatio = clampFloat(parsed.defaultZoomRatio, 1.0, 4.0, 1.0);
     return {
       ...DEFAULT_PWA_SETTINGS,
       ...parsed,
       lockCustomCorsProxy,
-      corsProxyUrl: resolvedUrl
+      corsProxyUrl: resolvedUrl,
+      zoomStartupMode,
+      lastZoomRatio,
+      defaultZoomRatio
     };
   } catch {
     return { ...DEFAULT_PWA_SETTINGS };
@@ -307,11 +315,18 @@ export function loadPwaSettings() {
 export function savePwaSettings(settings) {
   const lockCustomCorsProxy = Boolean(settings.lockCustomCorsProxy);
   const cleanUrl = String(settings.corsProxyUrl || '').trim();
+  const zoomStartupMode =
+    settings.zoomStartupMode === 'FIXED_CUSTOM' ? 'FIXED_CUSTOM' : 'REMEMBER_LAST';
+  const lastZoomRatio = clampFloat(settings.lastZoomRatio, 1.0, 10.0, 1.0);
+  const defaultZoomRatio = clampFloat(settings.defaultZoomRatio, 1.0, 4.0, 1.0);
   const merged = {
     ...DEFAULT_PWA_SETTINGS,
     ...settings,
     lockCustomCorsProxy,
-    corsProxyUrl: cleanUrl || (lockCustomCorsProxy ? '' : FALLBACK_CORS_PROXY_URL)
+    corsProxyUrl: cleanUrl || (lockCustomCorsProxy ? '' : FALLBACK_CORS_PROXY_URL),
+    zoomStartupMode,
+    lastZoomRatio,
+    defaultZoomRatio
   };
   lsSet(LS_KEYS.PWA_SETTINGS, JSON.stringify(merged));
   return merged;
@@ -406,6 +421,22 @@ export function saveApiReadOnlyToken(token) {
     lsRemove(LS_KEYS.API_READONLY_TOKEN);
   }
   return clean;
+}
+
+export function loadPrivateApiSyncedAt() {
+  const raw = lsGet(LS_KEYS.PRIVATE_API_SYNCED_AT);
+  const n = Number(raw);
+  return Number.isFinite(n) && n > 0 ? n : 0;
+}
+
+export function savePrivateApiSyncedAt(timestampMs) {
+  const n = Number(timestampMs) || 0;
+  if (n > 0) {
+    lsSet(LS_KEYS.PRIVATE_API_SYNCED_AT, String(n));
+  } else {
+    lsRemove(LS_KEYS.PRIVATE_API_SYNCED_AT);
+  }
+  return n;
 }
 
 // --- Master Admin Hub & API Read-Only Credentials Backup Export/Import (100% compatible with Android HubConfigBackup) ---
@@ -547,4 +578,10 @@ function clampInt(val, min, max, fallback) {
   const n = Number.parseInt(val, 10);
   if (!Number.isFinite(n)) return fallback;
   return Math.max(min, Math.min(max, n));
+}
+
+function clampFloat(val, min, max, fallback) {
+  const n = Number(val);
+  if (!Number.isFinite(n)) return fallback;
+  return Math.round(Math.max(min, Math.min(max, n)) * 10) / 10;
 }

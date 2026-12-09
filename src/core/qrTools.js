@@ -158,6 +158,10 @@ export class LiveQrScanner {
       this.rafId = null;
     }
     if (this.stream) {
+      const track = this.stream.getVideoTracks?.()[0];
+      if (track && typeof track.applyConstraints === 'function') {
+        track.applyConstraints({ advanced: [{ torch: false }] }).catch(() => {});
+      }
       this.stream.getTracks().forEach((t) => t.stop());
       this.stream = null;
     }
@@ -188,6 +192,28 @@ export class LiveQrScanner {
       await track.applyConstraints({ advanced: [{ zoom: ratio }] });
     } catch {
       // Some iOS devices ignore hardware zoom constraints
+    }
+  }
+
+  getTorchCapability() {
+    const track = this.stream?.getVideoTracks?.()[0];
+    if (!track || typeof track.getCapabilities !== 'function') return false;
+    try {
+      const caps = track.getCapabilities();
+      return Boolean(caps && caps.torch);
+    } catch {
+      return false;
+    }
+  }
+
+  async setTorch(enabled) {
+    const track = this.stream?.getVideoTracks?.()[0];
+    if (!track || typeof track.applyConstraints !== 'function') return false;
+    try {
+      await track.applyConstraints({ advanced: [{ torch: Boolean(enabled) }] });
+      return true;
+    } catch {
+      return false;
     }
   }
 

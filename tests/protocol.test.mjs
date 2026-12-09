@@ -22,8 +22,14 @@ import {
   parseSubAdminAssignCode,
   verifyBindingApprovalCode
 } from '../src/core/crypto.js';
-import { parseGistState, serializeGistState } from '../src/core/gistHub.js';
-import { extractDisplaySummary, extractToken, renderTemplate } from '../src/core/apiClient.js';
+import { normalizePrivateApiConfig, parseGistState, serializeGistState } from '../src/core/gistHub.js';
+import {
+  extractDisplaySummary,
+  extractToken,
+  renderTemplate,
+  submitQrForProfile,
+  testProfileLogin
+} from '../src/core/apiClient.js';
 
 test('BQR1 / BQR2 / BQR2A binding handshake matches Android v1.2.2 signatures', async () => {
   const email = 'Member.Test@gmail.com';
@@ -275,4 +281,98 @@ test('HTML LabelNote extraction, form template encoding, and version comparison 
   );
   assert.equal(isNewerVersion('v1.2.3', '1.2.2'), true);
   assert.equal(isNewerVersion('v1.2.2', '1.2.2'), false);
+});
+
+test('normalizePrivateApiConfig converts object submitExtraHeaders and preserves local delay/timeout', () => {
+  const base = {
+    loginUrl: '',
+    submitUrl: '',
+    autoLoginIfNoToken: true,
+    timeoutSeconds: 25,
+    accountRequestDelayMs: 800
+  };
+  const remote = {
+    loginUrl: 'https://example.test/login',
+    loginMethod: 'post',
+    submitUrl: 'https://example.test/submit',
+    submitMethod: 'post',
+    submitExtraHeaders: {
+      'User-Agent': 'CustomUA/1.0',
+      'X-Custom': 'yes'
+    },
+    timeoutSeconds: 99,
+    accountRequestDelayMs: 0
+  };
+  const normalized = normalizePrivateApiConfig(remote, base);
+  assert.equal(normalized.loginUrl, 'https://example.test/login');
+  assert.equal(normalized.loginMethod, 'POST');
+  assert.equal(normalized.submitUrl, 'https://example.test/submit');
+  assert.equal(normalized.submitExtraHeaders, 'User-Agent: CustomUA/1.0\nX-Custom: yes');
+  // Local user settings must remain untouched
+  assert.equal(normalized.autoLoginIfNoToken, true);
+  assert.equal(normalized.timeoutSeconds, 25);
+  assert.equal(normalized.accountRequestDelayMs, 800);
+});
+
+test('submitQrForProfile and testProfileLogin return responseHeaders and enforce incognito credentials omit', async () => {
+  const origFetch = globalThis.fetch;
+  const captured = [];
+  globalThis.fetch = async (url, init) => {
+    captured.push({ url, init });
+    return {
+      ok: true,
+      status: 200,
+      statusText: 'OK',
+      json: async () => ({
+        ok: true,
+        status: 200,
+        statusText: 'OK',
+        finalUrl: 'https://example.test/final',
+        headers: { 'content-type': 'text/html', 'x-test-header': 'isolated' },
+        body: '<span id="LabelNote">簽到完成</span>'
+      })
+    };
+  };
+
+  try {
+    const profile = { id: 'p1', label: 'A', username: 'u1', password: 'pw1', cachedToken: '' };
+    const apiConfig = {
+      loginUrl: 'https://example.test/login',
+      loginMethod: 'POST',
+      loginContentType: 'application/x-www-form-urlencoded',
+      loginBodyTemplate: 'u={{username}}&p={{password}}',
+      loginTokenField: '',
+      submitUrl: 'https://example.test/submit',
+      submitMethod: 'POST',
+      submitContentType: 'application/x-www-form-urlencoded',
+      submitBodyTemplate: 'u={{username}}&qr={{qr}}',
+      submitExtraHeaders: '',
+      autoLoginIfNoToken: false,
+      timeoutSeconds: 10,
+      accountRequestDelayMs: 0
+    };
+    const pwaSettings = { corsProxyUrl: 'https://proxy.example.test', corsProxySecret: '' };
+
+    const loginRes = await testProfileLogin(profile, apiConfig, pwaSettings);
+    assert.equal(loginRes.success, true);
+    assert.equal(loginRes.httpCode, 200);
+    assert.equal(loginRes.responseHeaders['x-test-header'], 'isolated');
+
+    const submitRes = await submitQrForProfile({
+      profile,
+      qrContent: 'QR_ABC',
+      apiConfig,
+      pwaSettings
+    });
+    assert.equal(submitRes.status, 'SUCCESS');
+    assert.equal(submitRes.httpCode, 200);
+    assert.equal(submitRes.summaryText, '簽到完成');
+    assert.equal(submitRes.responseHeaders['x-test-header'], 'isolated');
+    assert.equal(submitRes.finalUrl, 'https://example.test/final');
+    assert.equal(captured.length, 2);
+    assert.equal(captured[0].init.credentials, 'omit');
+    assert.equal(captured[1].init.credentials, 'omit');
+  } finally {
+    globalThis.fetch = origFetch;
+  }
 });

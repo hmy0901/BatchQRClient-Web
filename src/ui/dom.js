@@ -1,3 +1,5 @@
+import { icon } from './icons.js';
+
 /**
  * Safe, zero-dependency DOM builder helpers (never interpolates user input into innerHTML).
  */
@@ -77,4 +79,54 @@ export function createSwitch(checked, onChange, disabled = false) {
     onChange: (e) => onChange(e.target.checked)
   });
   return el('label', { className: 'switch' }, input, el('span', { className: 'switch-slider' }));
+}
+
+export function createSpinner(size = 16) {
+  return el('span', {
+    className: 'spinner',
+    style: { width: `${size}px`, height: `${size}px` },
+    'aria-hidden': 'true'
+  });
+}
+
+/**
+ * Material 3 OutlinedTextField password/secret input with trailing Visibility/VisibilityOff toggle.
+ */
+export function createSecretInput({ value = '', placeholder = '', className = 'input mono small' } = {}) {
+  const input = el('input', {
+    className,
+    type: 'password',
+    placeholder,
+    value
+  });
+  let visible = false;
+  const toggleBtn = el(
+    'button',
+    {
+      type: 'button',
+      className: 'icon-btn icon-btn-sm input-trailing-btn',
+      title: '切換顯示或隱藏',
+      onClick: () => {
+        visible = !visible;
+        input.type = visible ? 'text' : 'password';
+        toggleBtn.innerHTML = '';
+        toggleBtn.appendChild(icon(visible ? 'visibility_off' : 'visibility', 18));
+      }
+    },
+    icon('visibility', 18)
+  );
+  const wrapper = el('div', { className: 'input-wrap' }, input, toggleBtn);
+  return { wrapper, input };
+}
+
+export function formatRemainingTime(expMs) {
+  if (!expMs || expMs <= 0) return '無期限';
+  const diffSec = Math.floor((expMs - Date.now()) / 1000);
+  if (diffSec <= 0) return '已到期';
+  const hours = Math.floor(diffSec / 3600);
+  const mins = Math.floor((diffSec % 3600) / 60);
+  const secs = diffSec % 60;
+  if (hours > 0) return `剩餘 ${hours}時${mins}分`;
+  if (mins > 0) return `剩餘 ${mins}分${secs}秒`;
+  return `剩餘 ${secs}秒`;
 }

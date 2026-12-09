@@ -255,6 +255,8 @@ async function sendHttpRequest({
       const resp = await fetch(proxy, {
         method: 'POST',
         headers: reqHeaders,
+        credentials: 'omit',
+        cache: 'no-store',
         body: JSON.stringify({
           url,
           method: normalizedMethod,
@@ -274,12 +276,13 @@ async function sendHttpRequest({
         ok: Boolean(env.ok),
         status: Number(env.status) || 0,
         statusText: String(env.statusText || ''),
+        finalUrl: String(env.finalUrl || url),
         headers: env.headers || {},
         body: String(env.body || '')
       };
     }
 
-    // Direct browser fetch (only works if target server permits CORS)
+    // Direct browser fetch (strictly incognito: credentials: 'omit', cache: 'no-store')
     const directHeaders = {};
     for (const [k, v] of Object.entries(headers || {})) {
       // Browser fetch forbids setting User-Agent manually
@@ -295,6 +298,8 @@ async function sendHttpRequest({
       resp = await fetch(url, {
         method: normalizedMethod,
         headers: directHeaders,
+        credentials: 'omit',
+        cache: 'no-store',
         body: normalizedMethod === 'GET' || normalizedMethod === 'HEAD' ? undefined : body,
         signal: controller.signal
       });
@@ -316,6 +321,7 @@ async function sendHttpRequest({
       ok: resp.ok,
       status: resp.status,
       statusText: resp.statusText,
+      finalUrl: resp.url || url,
       headers: respHeaders,
       body: text
     };
@@ -383,6 +389,8 @@ export async function testProfileLogin(profile, apiConfig, pwaSettings) {
       success: isSuccess,
       httpCode: resp.status,
       extractedToken: token,
+      responseHeaders: resp.headers || {},
+      finalUrl: resp.finalUrl || url,
       responseBody: htmlSummary
         ? `【萃取摘要】\n${htmlSummary}\n\n【完整回應】\n${resp.body}`
         : resp.body,
@@ -394,6 +402,8 @@ export async function testProfileLogin(profile, apiConfig, pwaSettings) {
       success: false,
       httpCode: null,
       extractedToken: '',
+      responseHeaders: {},
+      finalUrl: url,
       responseBody: err?.message || String(err),
       elapsedMs: Math.round(performance.now() - start),
       message: `連線異常：${err?.message || String(err)}`
@@ -494,6 +504,8 @@ export async function submitQrForProfile({
       status: resp.ok ? 'SUCCESS' : 'ERROR',
       httpCode: resp.status,
       summaryText: summary,
+      responseHeaders: resp.headers || {},
+      finalUrl: resp.finalUrl || submitUrl,
       responseBody: resp.body || `(空回應 · ${resp.statusText})`,
       elapsedMs,
       usedAutoLogin,
@@ -508,6 +520,8 @@ export async function submitQrForProfile({
       status: 'ERROR',
       httpCode: null,
       summaryText: msg,
+      responseHeaders: {},
+      finalUrl: submitUrl,
       responseBody: msg,
       elapsedMs: Math.round(performance.now() - start),
       usedAutoLogin,

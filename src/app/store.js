@@ -50,6 +50,7 @@ import {
   loadApiReadOnlyToken,
   loadDeviceBindingState,
   loadMyShareIds,
+  loadPrivateApiSyncedAt,
   loadPrivateConfigPath,
   loadPrivateConfigRepo,
   loadProfiles,
@@ -61,6 +62,7 @@ import {
   saveApiConfig,
   saveApiReadOnlyToken,
   saveDeviceBinding,
+  savePrivateApiSyncedAt,
   savePrivateConfigRepo,
   saveProfiles,
   savePwaSettings,
@@ -77,6 +79,7 @@ export class AppStore {
     this.state = {
       initialized: false,
       activeTab: 'scan', // 'scan' | 'profiles' | 'settings'
+      previousTab: 'scan',
       deviceBinding: { deviceId: '', selectedEmail: '', boundEmail: '', isBound: false },
       bindingRequestCode: '',
       profiles: [],
@@ -91,6 +94,7 @@ export class AppStore {
       isGistHubSynced: false,
       privateConfigRepo: loadPrivateConfigRepo(),
       hasApiReadOnlyToken: Boolean(loadApiReadOnlyToken()),
+      privateApiSyncedAt: loadPrivateApiSyncedAt(),
       isSyncingPrivateApi: false,
       isAdminUnlocked: false,
       adminUsername: '',
@@ -111,6 +115,7 @@ export class AppStore {
       isRedeemingAccountShare: false,
       lastCreatedShare: null,
       myAccountShares: [],
+      allAccountShares: [],
       importedShareSummary: null,
       pendingIncomingShareRef: null,
       pendingIncomingBqrCode: null,
@@ -261,19 +266,26 @@ export class AppStore {
     }
   }
 
-  async syncApiConfigFromPrivateRepo({ silent = true } = {}) {
-    const token = this.resolveApiReadTokenForFetch();
+  async syncApiConfigFromPrivateRepo({ silent = true, overrideRepo = '', overrideToken = '' } = {}) {
+    const token = String(overrideToken || '').trim() || this.resolveApiReadTokenForFetch();
     if (!token) {
       if (!silent) this.showToast('尚未取得私人儲存庫 API 唯讀同步 Token');
       return false;
     }
+    const repo =
+      String(overrideRepo || '').trim().replace(/^\/+|\/+$/g, '') ||
+      this.state.updateConfig.configRepo ||
+      loadPrivateConfigRepo();
+    if (overrideRepo && overrideToken && this.isMasterAdmin()) {
+      this.saveMasterApiReadOnlyToken(overrideToken, repo);
+    }
     this.setState({ isSyncingPrivateApi: true });
     try {
-      const repo = this.state.updateConfig.configRepo || loadPrivateConfigRepo();
       const path = loadPrivateConfigPath();
-      const remoteCfg = await fetchPrivateRepoApiConfig(token, repo, path);
-      const merged = saveApiConfig({ ...this.state.apiConfig, ...remoteCfg });
-      this.setState({ apiConfig: merged, isSyncingPrivateApi: false });
+      const mergedRemote = await fetchPrivateRepoApiConfig(token, repo, path, this.state.apiConfig);
+      const merged = saveApiConfig(mergedRemote);
+      const syncedAt = savePrivateApiSyncedAt(Date.now());
+      this.setState({ apiConfig: merged, privateApiSyncedAt: syncedAt, isSyncingPrivateApi: false });
       if (!silent) {
         this.showToast(`已從私人儲存庫 (${repo}) 同步最新 API 規格`);
       }
@@ -322,7 +334,9 @@ export class AppStore {
       isAdminUnlocked,
       adminUsername: updateConfig.adminUsername || '',
       isGistHubSynced: hasHub,
-      hasApiReadOnlyToken: hasApiRo
+      privateConfigRepo: loadPrivateConfigRepo(),
+      hasApiReadOnlyToken: hasApiRo,
+      privateApiSyncedAt: loadPrivateApiSyncedAt()
     });
 
     if (subAdminCredential.isActiveLocal && !isAdminUnlocked) {
@@ -338,7 +352,12 @@ export class AppStore {
   }
 
   setActiveTab(tab) {
-    this.setState({ activeTab: tab, isCameraActive: tab === 'scan' ? this.state.isCameraActive : false });
+    const prev = this.state.activeTab !== 'settings' ? this.state.activeTab : this.state.previousTab;
+    this.setState({
+      activeTab: tab,
+      previousTab: prev || 'scan',
+      isCameraActive: tab === 'scan' ? this.state.isCameraActive : false
+    });
     if (tab === 'settings') {
       this.syncRemoteCorsProxyConfig({ silent: true });
       if (this.isMasterAdmin() && this.state.updateConfig.gistToken) {
@@ -347,6 +366,24 @@ export class AppStore {
         this.syncSubAdminRule(true);
       }
     }
+  }
+
+  getInitialZoomRatio() {
+    const pwa = this.state.pwaSettings;
+    if (pwa.zoomStartupMode === 'FIXED_CUSTOM') {
+      return Math.max(1.0, Number(pwa.defaultZoomRatio) || 1.0);
+    }
+    return Math.max(1.0, Number(pwa.lastZoomRatio) || 1.0);
+  }
+
+  onCameraZoomCommitted(ratio) {
+    const clamped = Math.round(Math.max(1.0, Number(ratio) || 1.0) * 10) / 10;
+    const next = savePwaSettings({ ...this.state.pwaSettings, lastZoomRatio: clamped });
+    this.state = { ...this.state, pwaSettings: next };
+  }
+
+  updateZoomConfig(patch) {
+    this.updatePwaSettings(patch, '已儲存相機變焦設定');
   }
 
   async syncRemoteCorsProxyConfig({ silent = true } = {}) {
@@ -491,6 +528,45 @@ export class AppStore {
     }
   }
 
+  async processBindingUnlockCode(raw) {
+    const trimmed = String(raw || '').trim();
+    if (!trimmed) return false;
+    if (trimmed.startsWith('BQRS|')) {
+      const parsed = await parseGistHubSyncCode(trimmed);
+      if (!parsed) {
+        this.showToast('BQRS 同步碼格式或簽章無效');
+        return false;
+      }
+      saveSyncedGistHub(parsed.gistId, parsed.gistToken);
+      if (parsed.configRepo) savePrivateConfigRepo(parsed.configRepo);
+      if (parsed.apiReadOnlyToken) saveApiReadOnlyToken(parsed.apiReadOnlyToken);
+
+      const expectedEmail = this.state.deviceBinding.selectedEmail;
+      const localDeviceId = this.state.deviceBinding.deviceId;
+      if (!expectedEmail || !localDeviceId) {
+        this.setState({
+          isGistHubSynced: true,
+          privateConfigRepo: loadPrivateConfigRepo(),
+          hasApiReadOnlyToken: Boolean(this.resolveDistributableApiReadOnlyToken())
+        });
+        this.showToast('已透過 BQRS 同步中樞連線，請先於步驟 1 填寫您的 Gmail 後再次掃描解鎖');
+        return true;
+      }
+
+      const approvalCode = await createBindingApprovalCode({
+        email: expectedEmail,
+        deviceId: localDeviceId,
+        isSubAdminApprover: false,
+        gistId: parsed.gistId,
+        gistToken: parsed.gistToken,
+        configRepo: parsed.configRepo || loadPrivateConfigRepo(),
+        apiReadOnlyToken: parsed.apiReadOnlyToken
+      });
+      return this.processScannedBindingApprovalQr(approvalCode);
+    }
+    return this.processScannedBindingApprovalQr(trimmed);
+  }
+
   async tryHandleAdminScanBindingRequest(raw) {
     const req = await parseBindingRequest(raw);
     if (!req) return false;
@@ -499,6 +575,10 @@ export class AppStore {
     const isSub = this.isSubAdmin();
     if (!isMaster && !isSub) {
       this.showToast('收到裝置綁定請求 (BQR1)，但本機尚未具備管理員或副管理員權限');
+      return true;
+    }
+    if (isSub && this.state.subAdminRemoteRule && !this.state.subAdminRemoteRule.active) {
+      this.showToast('您的副管理員權限已被主管理員暫停，無法核准裝置綁定');
       return true;
     }
 
@@ -746,9 +826,11 @@ export class AppStore {
         : { ...loadedDoc, subAdmins: normalizedSubs };
 
       const finalDoc = await saveGistState(resolvedId, cleanToken, updatedDoc);
+      const allShares = Object.values(finalDoc.accountShares || {}).sort((a, b) => b.createdAt - a.createdAt);
       this.setState({
         updateConfig: cfgWithId,
         gistState: finalDoc,
+        allAccountShares: allShares,
         isGistHubSynced: true,
         isGistSyncing: false
       });
@@ -1170,7 +1252,8 @@ export class AppStore {
       const doc = await fetchGistState(cred.gistId, cred.gistToken);
       const raw = doc.subAdmins[cred.email.toLowerCase()] || null;
       const normalized = raw ? normalizeSubAdminForToday(raw) : null;
-      this.setState({ subAdminRemoteRule: normalized, isSubAdminSyncing: false });
+      const allShares = Object.values(doc.accountShares || {}).sort((a, b) => b.createdAt - a.createdAt);
+      this.setState({ subAdminRemoteRule: normalized, allAccountShares: allShares, isSubAdminSyncing: false });
       if (!silent) {
         this.showToast(normalized ? '已同步最新副管理員配額規則' : '您的副管理員權限已被主管理員移除');
       }
@@ -1314,9 +1397,12 @@ export class AppStore {
     const clean = String(raw || '').trim();
     if (!clean) return false;
 
-    // 1. Approval code BQR2 / BQR2A (when device is not yet bound)
+    // 1. Approval code BQR2 / BQR2A (or BQRS unlock when device is not yet bound)
     if (clean.startsWith('BQR2|') || clean.startsWith('BQR2A|')) {
       return this.processScannedBindingApprovalQr(clean);
+    }
+    if (!this.isUnlocked() && clean.startsWith('BQRS|')) {
+      return this.processBindingUnlockCode(clean);
     }
     // 2. Binding request BQR1 (Admin / Sub-Admin approves)
     if (await this.tryHandleAdminScanBindingRequest(clean)) return true;
@@ -1684,6 +1770,8 @@ export class AppStore {
       status: 'PENDING',
       httpCode: null,
       summaryText: '',
+      responseHeaders: {},
+      finalUrl: '',
       responseBody: '',
       elapsedMs: 0,
       usedAutoLogin: false,
@@ -1840,14 +1928,16 @@ export class AppStore {
       });
 
       const myIds = new Set(loadMyShareIds());
-      const myShares = Object.values(savedDoc.accountShares)
-        .filter((s) => s.sharedByEmail.toLowerCase() === myIdentity || myIds.has(s.shareId))
-        .sort((a, b) => b.createdAt - a.createdAt);
+      const allShares = Object.values(savedDoc.accountShares || {}).sort((a, b) => b.createdAt - a.createdAt);
+      const myShares = allShares.filter(
+        (s) => s.sharedByEmail.toLowerCase() === myIdentity || myIds.has(s.shareId)
+      );
 
       this.setState({
         isCreatingAccountShare: false,
         gistState: this.isMasterAdmin() ? savedDoc : this.state.gistState,
         myAccountShares: myShares,
+        allAccountShares: allShares,
         lastCreatedShare: {
           shareId,
           pwaLink,
@@ -1875,13 +1965,15 @@ export class AppStore {
     this.setState({ isSyncingMyShares: true });
     try {
       const doc = await fetchGistState(gistHub.gistId, gistHub.gistToken);
-      const mine = Object.values(doc.accountShares)
-        .filter((s) => s.sharedByEmail.toLowerCase() === myIdentity || myIds.has(s.shareId))
-        .sort((a, b) => b.createdAt - a.createdAt);
+      const allShares = Object.values(doc.accountShares || {}).sort((a, b) => b.createdAt - a.createdAt);
+      const mine = allShares.filter(
+        (s) => s.sharedByEmail.toLowerCase() === myIdentity || myIds.has(s.shareId)
+      );
       this.setState({
         isSyncingMyShares: false,
         gistState: this.isMasterAdmin() ? doc : this.state.gistState,
-        myAccountShares: mine
+        myAccountShares: mine,
+        allAccountShares: allShares
       });
     } catch (err) {
       this.setState({ isSyncingMyShares: false });
@@ -1907,18 +1999,27 @@ export class AppStore {
         this.showToast(`找不到分享憑證 ${shareId}`);
         return;
       }
+      const isOwner = target.sharedByEmail.toLowerCase() === myIdentity || myIds.has(shareId);
+      const isActiveSubAdmin = this.isSubAdmin() && (!this.state.subAdminRemoteRule || this.state.subAdminRemoteRule.active);
+      if (!isOwner && !this.isMasterAdmin() && !isActiveSubAdmin) {
+        this.setState({ isSyncingMyShares: false });
+        this.showToast('僅分享者本人或主／副管理員可作廢此分享憑證');
+        return;
+      }
       const updatedDoc = {
         ...doc,
         accountShares: { ...doc.accountShares, [shareId]: { ...target, revoked: true } }
       };
       const saved = await saveGistState(gistHub.gistId, gistHub.gistToken, updatedDoc);
-      const mine = Object.values(saved.accountShares)
-        .filter((s) => s.sharedByEmail.toLowerCase() === myIdentity || myIds.has(s.shareId))
-        .sort((a, b) => b.createdAt - a.createdAt);
+      const allShares = Object.values(saved.accountShares || {}).sort((a, b) => b.createdAt - a.createdAt);
+      const mine = allShares.filter(
+        (s) => s.sharedByEmail.toLowerCase() === myIdentity || myIds.has(s.shareId)
+      );
       this.setState({
         isSyncingMyShares: false,
         gistState: this.isMasterAdmin() ? saved : this.state.gistState,
-        myAccountShares: mine
+        myAccountShares: mine,
+        allAccountShares: allShares
       });
       this.showToast(`已立即作廢分享憑證：${shareId}`);
     } catch (err) {
@@ -1939,19 +2040,31 @@ export class AppStore {
 
     try {
       const doc = await fetchGistState(gistHub.gistId, gistHub.gistToken);
+      const target = doc.accountShares[shareId];
+      if (target) {
+        const isOwner = target.sharedByEmail.toLowerCase() === myIdentity || myIds.has(shareId);
+        const isActiveSubAdmin = this.isSubAdmin() && (!this.state.subAdminRemoteRule || this.state.subAdminRemoteRule.active);
+        if (!isOwner && !this.isMasterAdmin() && !isActiveSubAdmin) {
+          this.setState({ isSyncingMyShares: false });
+          this.showToast('僅分享者本人或主／副管理員可刪除此分享憑證');
+          return;
+        }
+      }
       const nextShares = { ...doc.accountShares };
       delete nextShares[shareId];
       const saved = await saveGistState(gistHub.gistId, gistHub.gistToken, {
         ...doc,
         accountShares: nextShares
       });
-      const mine = Object.values(saved.accountShares)
-        .filter((s) => s.sharedByEmail.toLowerCase() === myIdentity || myIds.has(s.shareId))
-        .sort((a, b) => b.createdAt - a.createdAt);
+      const allShares = Object.values(saved.accountShares || {}).sort((a, b) => b.createdAt - a.createdAt);
+      const mine = allShares.filter(
+        (s) => s.sharedByEmail.toLowerCase() === myIdentity || myIds.has(s.shareId)
+      );
       this.setState({
         isSyncingMyShares: false,
         gistState: this.isMasterAdmin() ? saved : this.state.gistState,
-        myAccountShares: mine
+        myAccountShares: mine,
+        allAccountShares: allShares
       });
       this.showToast(`已從雲端徹底刪除分享憑證：${shareId}`);
     } catch (err) {
@@ -2112,7 +2225,15 @@ export class AppStore {
             ...bundle.profiles.filter((bp) => !this.state.profiles.some((p) => p.id === bp.id))
           ];
       const savedProfiles = saveProfiles(mergedProfiles);
-      const nextApi = bundle.apiConfig ? saveApiConfig(bundle.apiConfig) : this.state.apiConfig;
+      const nextApi = bundle.apiConfig
+        ? saveApiConfig({
+            ...this.state.apiConfig,
+            ...(this.state.apiConfig.submitUrl ? {} : bundle.apiConfig),
+            autoLoginIfNoToken: bundle.apiConfig.autoLoginIfNoToken,
+            timeoutSeconds: bundle.apiConfig.timeoutSeconds,
+            accountRequestDelayMs: bundle.apiConfig.accountRequestDelayMs
+          })
+        : this.state.apiConfig;
       const nextPwa = bundle.scanMode
         ? savePwaSettings({ ...this.state.pwaSettings, scanMode: bundle.scanMode })
         : this.state.pwaSettings;
@@ -2150,12 +2271,15 @@ export class AppStore {
     await this.init();
     this.setState({
       activeTab: 'scan',
+      previousTab: 'scan',
       gistState: null,
       subAdminRemoteRule: null,
       executionResults: [],
       lastQrContent: '',
       activeQrModal: null,
       myAccountShares: [],
+      allAccountShares: [],
+      privateApiSyncedAt: 0,
       lastCreatedShare: null
     });
     this.showToast('已登出並清除所有本機資料（已保留固定裝置指紋）');

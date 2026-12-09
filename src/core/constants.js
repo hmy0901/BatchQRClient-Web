@@ -61,5 +61,8 @@ export const DEFAULT_PWA_SETTINGS = {
   lockCustomCorsProxy: false,
   corsProxySecret: '',
   googleClientId: '',
-  scanMode: 'CONFIRM' // 'DIRECT' | 'CONFIRM'
+  scanMode: 'CONFIRM', // 'DIRECT' | 'CONFIRM'
+  zoomStartupMode: 'REMEMBER_LAST', // 'REMEMBER_LAST' | 'FIXED_CUSTOM'
+  lastZoomRatio: 1.0,
+  defaultZoomRatio: 1.0
 };

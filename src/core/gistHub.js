@@ -312,6 +312,47 @@ function clampInt(val, min, max, fallback) {
 }
 
 /**
+ * Normalizes remote private api_config.json strictly matching Android GistStateManager.kt:
+ * - Supports submitExtraHeaders as either a JSON object or newline-delimited string.
+ * - Preserves user's local request behavior (autoLoginIfNoToken, timeoutSeconds, accountRequestDelayMs).
+ */
+export function normalizePrivateApiConfig(rawObj, baseConfig = {}) {
+  const obj = rawObj && typeof rawObj === 'object' ? rawObj : {};
+  let submitExtraHeaders = baseConfig.submitExtraHeaders || '';
+  if ('submitExtraHeaders' in obj) {
+    if (obj.submitExtraHeaders && typeof obj.submitExtraHeaders === 'object' && !Array.isArray(obj.submitExtraHeaders)) {
+      submitExtraHeaders = Object.entries(obj.submitExtraHeaders)
+        .map(([k, v]) => `${k}: ${v ?? ''}`)
+        .join('\n');
+    } else if (typeof obj.submitExtraHeaders === 'string') {
+      submitExtraHeaders = obj.submitExtraHeaders;
+    }
+  }
+
+  return {
+    ...baseConfig,
+    loginUrl: String(obj.loginUrl || '').trim() || baseConfig.loginUrl || '',
+    loginMethod: String(obj.loginMethod || '').trim().toUpperCase() || baseConfig.loginMethod || 'POST',
+    loginContentType: String(obj.loginContentType || '').trim() || baseConfig.loginContentType || 'application/x-www-form-urlencoded',
+    loginBodyTemplate: typeof obj.loginBodyTemplate === 'string' && obj.loginBodyTemplate
+      ? obj.loginBodyTemplate
+      : baseConfig.loginBodyTemplate || '',
+    loginTokenField: 'loginTokenField' in obj
+      ? String(obj.loginTokenField ?? '')
+      : (baseConfig.loginTokenField || ''),
+    submitUrl: String(obj.submitUrl || '').trim() || baseConfig.submitUrl || '',
+    submitMethod: String(obj.submitMethod || '').trim().toUpperCase() || baseConfig.submitMethod || 'POST',
+    submitContentType: String(obj.submitContentType || '').trim() || baseConfig.submitContentType || 'application/x-www-form-urlencoded',
+    submitAuthHeaderName: String(obj.submitAuthHeaderName || '').trim() || baseConfig.submitAuthHeaderName || 'Authorization',
+    submitAuthHeaderTemplate: String(obj.submitAuthHeaderTemplate || '').trim() || baseConfig.submitAuthHeaderTemplate || 'Bearer {{token}}',
+    submitExtraHeaders,
+    submitBodyTemplate: typeof obj.submitBodyTemplate === 'string' && obj.submitBodyTemplate
+      ? obj.submitBodyTemplate
+      : baseConfig.submitBodyTemplate || ''
+  };
+}
+
+/**
  * Read-only fetch of private repo api_config.json via GitHub Contents API raw accept header.
  * Web client NEVER writes or overwrites private repo api_config.json.
  * Supports automatic fallback between config/api_config.json and api_config.json.
@@ -319,7 +360,8 @@ function clampInt(val, min, max, fallback) {
 export async function fetchPrivateRepoApiConfig(
   authToken,
   configRepo = DEFAULT_PRIVATE_CONFIG_REPO,
-  configPath = DEFAULT_PRIVATE_CONFIG_PATH
+  configPath = DEFAULT_PRIVATE_CONFIG_PATH,
+  baseConfig = {}
 ) {
   const token = String(authToken || '').trim();
   if (!token) {
@@ -347,7 +389,7 @@ export async function fetchPrivateRepoApiConfig(
       if (!parsed || typeof parsed !== 'object') {
         throw new Error('私人儲存庫 api_config.json 格式無效');
       }
-      return parsed;
+      return normalizePrivateApiConfig(parsed, baseConfig);
     }
     if (resp.status !== 404) {
       throw new Error(`讀取私人儲存庫 ${path} 失敗：HTTP ${resp.status}`);
