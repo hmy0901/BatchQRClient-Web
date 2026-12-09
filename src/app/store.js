@@ -26,7 +26,9 @@ import {
 import {
   ensureOrCreateStateGist,
   fetchGistState,
+  fetchPrivateRepoApiConfig,
   normalizeSubAdminForToday,
+  pushPrivateRepoApiConfig,
   saveGistState,
   todayDateString
 } from '../core/gistHub.js';
@@ -44,6 +46,7 @@ import {
   factoryResetAllData,
   importConfigFromJson,
   loadApiConfig,
+  loadApiReadOnlyToken,
   loadDeviceBindingState,
   loadMyShareIds,
   loadProfiles,
@@ -53,6 +56,7 @@ import {
   loadUpdateConfig,
   recordMyShareId,
   saveApiConfig,
+  saveApiReadOnlyToken,
   saveDeviceBinding,
   saveProfiles,
   savePwaSettings,
@@ -81,6 +85,7 @@ export class AppStore {
       gistState: null,
       isGistSyncing: false,
       isGistHubSynced: false,
+      hasApiReadOnlyToken: Boolean(loadApiReadOnlyToken()),
       isAdminUnlocked: false,
       adminUsername: '',
       isRequestingDeviceCode: false,
@@ -174,6 +179,63 @@ export class AppStore {
     return null;
   }
 
+  /**
+   * Returns ONLY the single-repo read-only token safe to embed inside BQR2/BQR2A/BQRS
+   * (never returns Master Admin's full GitHub OAuth token).
+   */
+  resolveDistributableApiReadOnlyToken() {
+    const masterReadOnly = String(this.state.updateConfig.apiReadOnlyToken || '').trim();
+    if (masterReadOnly) return masterReadOnly;
+    return loadApiReadOnlyToken();
+  }
+
+  /**
+   * Token used locally to fetch private repo config/api_config.json.
+   */
+  resolveApiReadTokenForFetch() {
+    const ro = this.resolveDistributableApiReadOnlyToken();
+    if (ro) return ro;
+    if (this.isMasterAdmin() && this.state.updateConfig.githubToken) {
+      return this.state.updateConfig.githubToken.trim();
+    }
+    return '';
+  }
+
+  saveMasterApiReadOnlyToken(tokenInput) {
+    if (!this.isMasterAdmin()) return;
+    const clean = String(tokenInput || '').trim();
+    const nextCfg = saveUpdateConfig({ ...this.state.updateConfig, apiReadOnlyToken: clean });
+    saveApiReadOnlyToken(clean);
+    this.setState({
+      updateConfig: nextCfg,
+      hasApiReadOnlyToken: Boolean(clean)
+    });
+    this.showToast(
+      clean
+        ? '已儲存 API 唯讀同步 Token（後續產生的 BQR2 / BQRS 將自動夾帶）'
+        : '已清除 API 唯讀同步 Token'
+    );
+  }
+
+  async syncApiConfigFromPrivateRepo({ silent = true } = {}) {
+    const token = this.resolveApiReadTokenForFetch();
+    if (!token) return false;
+    try {
+      const remoteCfg = await fetchPrivateRepoApiConfig(token);
+      const merged = saveApiConfig({ ...this.state.apiConfig, ...remoteCfg });
+      this.setState({ apiConfig: merged });
+      if (!silent) {
+        this.showToast('已從私人儲存庫同步最新 API 規格');
+      }
+      return true;
+    } catch (err) {
+      if (!silent) {
+        this.showToast(err?.message || '同步私人儲存庫 API 規格失敗，沿用本機快取');
+      }
+      return false;
+    }
+  }
+
   async init() {
     const deviceBinding = await loadDeviceBindingState();
     const profiles = loadProfiles();
@@ -182,6 +244,7 @@ export class AppStore {
     const pwaSettings = loadPwaSettings();
     const subAdminCredential = loadSubAdminCredential();
     const syncedHub = loadSyncedGistHub();
+    const localApiRoToken = loadApiReadOnlyToken();
 
     const isAdminUnlocked = Boolean(updateConfig.githubToken && updateConfig.adminUsername);
     const hasHub = Boolean(
@@ -189,6 +252,7 @@ export class AppStore {
       (subAdminCredential.gistId && subAdminCredential.gistToken) ||
       (syncedHub.gistId && syncedHub.gistToken)
     );
+    const hasApiRo = Boolean(updateConfig.apiReadOnlyToken || localApiRoToken);
 
     const bindingRequestCode =
       deviceBinding.selectedEmail && deviceBinding.deviceId
@@ -206,32 +270,19 @@ export class AppStore {
       subAdminCredential,
       isAdminUnlocked,
       adminUsername: updateConfig.adminUsername || '',
-      isGistHubSynced: hasHub
+      isGistHubSynced: hasHub,
+      hasApiReadOnlyToken: hasApiRo
     });
 
     if (subAdminCredential.isActiveLocal && !isAdminUnlocked) {
       this.syncSubAdminRule(true);
     } else if (isAdminUnlocked && updateConfig.gistToken && updateConfig.gistId) {
       this.initOrSyncMasterGistHub(updateConfig.gistToken, updateConfig.gistId, true);
-    } else if (hasHub && !apiConfig.submitUrl) {
-      this.syncApiConfigFromGistHub(true);
     }
-  }
 
-  async syncApiConfigFromGistHub(silent = true) {
-    const hub = this.resolveAvailableGistHub();
-    if (!hub) return;
-    try {
-      const doc = await fetchGistState(hub.gistId, hub.gistToken);
-      if (doc.apiConfig && typeof doc.apiConfig === 'object' && doc.apiConfig.submitUrl) {
-        const merged = saveApiConfig({ ...this.state.apiConfig, ...doc.apiConfig });
-        this.setState({ apiConfig: merged });
-        if (!silent) {
-          this.showToast('已從私密 Secret Gist 自動同步端點 API 設定');
-        }
-      }
-    } catch {
-      // Ignore silent sync error
+    // Automatically pull private repo config/api_config.json on startup for authorized devices
+    if (hasApiRo || isAdminUnlocked) {
+      this.syncApiConfigFromPrivateRepo({ silent: true });
     }
   }
 
@@ -352,23 +403,28 @@ export class AppStore {
       if (verified.embeddedGistId && verified.embeddedGistToken) {
         saveSyncedGistHub(verified.embeddedGistId, verified.embeddedGistToken);
       }
+      if (verified.embeddedApiReadOnlyToken) {
+        saveApiReadOnlyToken(verified.embeddedApiReadOnlyToken);
+      }
       const updatedBinding = await loadDeviceBindingState();
       const hubReady = Boolean(this.resolveAvailableGistHub());
+      const apiTokenReady = Boolean(this.resolveDistributableApiReadOnlyToken());
       const pendingShare = this.state.pendingIncomingShareRef;
 
       this.setState({
         deviceBinding: updatedBinding,
         isGistHubSynced: hubReady,
+        hasApiReadOnlyToken: apiTokenReady,
         pendingIncomingShareRef: null
       });
       this.showToast(
         hubReady
-          ? `裝置綁定完成：${verified.email}（已自動同步狀態中樞）`
+          ? `裝置綁定完成：${verified.email}（已自動同步中樞${apiTokenReady ? '與 API 規格' : ''}）`
           : `裝置綁定完成：${verified.email}`
       );
 
-      if (hubReady) {
-        this.syncApiConfigFromGistHub(true);
+      if (apiTokenReady) {
+        await this.syncApiConfigFromPrivateRepo({ silent: true });
       }
       if (pendingShare) {
         await this.redeemAccountShareRef(pendingShare);
@@ -392,13 +448,19 @@ export class AppStore {
     }
 
     const hub = this.resolveAvailableGistHub();
+    const apiRoToken = this.resolveDistributableApiReadOnlyToken();
     const approvalCode = await createBindingApprovalCode({
       email: req.email,
       deviceId: req.deviceId,
       isSubAdminApprover: isSub,
       gistId: hub?.gistId || '',
-      gistToken: hub?.gistToken || ''
+      gistToken: hub?.gistToken || '',
+      apiReadOnlyToken: apiRoToken
     });
+
+    const embeddedNotes = [];
+    if (hub) embeddedNotes.push('Secret Gist 狀態中樞');
+    if (apiRoToken) embeddedNotes.push('私人儲存庫 API 唯讀同步 Token');
 
     this.setState({
       isCameraActive: false,
@@ -406,7 +468,7 @@ export class AppStore {
         title: isSub ? '已核准裝置綁定 (BQR2A)' : '已核准裝置綁定 (BQR2)',
         subtitle:
           `目標帳號：${req.email} · 裝置指紋：${req.deviceId}` +
-          (hub ? '（已內嵌 Secret Gist 狀態中樞連線）' : ''),
+          (embeddedNotes.length ? `（已內嵌：${embeddedNotes.join('、')}）` : ''),
         qrContent: approvalCode,
         copyLabel: '複製核准碼',
         copyValue: approvalCode,
@@ -429,11 +491,14 @@ export class AppStore {
       this.showToast('請先填入受限 Gist Token 並初始化／同步 Secret Gist 狀態中樞');
       return;
     }
-    const code = await createGistHubSyncCode(cfg.gistId, cfg.gistToken);
+    const apiRoToken = this.resolveDistributableApiReadOnlyToken();
+    const code = await createGistHubSyncCode(cfg.gistId, cfg.gistToken, apiRoToken);
     this.setState({
       activeQrModal: {
         title: '組員中樞同步碼 (BQRS)',
-        subtitle: '供已完成綁定的組員掃描一次補齊狀態中樞連線，立即啟用純雲端憑證帳號分享（不會授予副管理員權限）',
+        subtitle:
+          '供已完成綁定的組員掃描一次補齊狀態中樞連線，立即啟用純雲端憑證帳號分享（不會授予副管理員權限）' +
+          (apiRoToken ? '；已自動夾帶 API 唯讀同步 Token。' : '。'),
         qrContent: code,
         copyLabel: '複製同步碼',
         copyValue: code,
@@ -451,9 +516,17 @@ export class AppStore {
       return true;
     }
     saveSyncedGistHub(parsed.gistId, parsed.gistToken);
-    this.setState({ isGistHubSynced: true, isCameraActive: false });
-    this.showToast('已同步雲端狀態中樞！現在可使用純雲端受控憑證分享與匯入帳號');
-    this.syncApiConfigFromGistHub(true);
+    if (parsed.apiReadOnlyToken) {
+      saveApiReadOnlyToken(parsed.apiReadOnlyToken);
+    }
+    const apiTokenReady = Boolean(this.resolveDistributableApiReadOnlyToken());
+    this.setState({ isGistHubSynced: true, hasApiReadOnlyToken: apiTokenReady, isCameraActive: false });
+    if (apiTokenReady) {
+      await this.syncApiConfigFromPrivateRepo({ silent: true });
+      this.showToast('已同步雲端狀態中樞與私人儲存庫 API 規格！');
+    } else {
+      this.showToast('已同步雲端狀態中樞！現在可使用純雲端受控憑證分享與匯入帳號');
+    }
     return true;
   }
 
@@ -1367,6 +1440,9 @@ export class AppStore {
     nextTesting.add(profileId);
     this.setState({ testingProfileIds: nextTesting });
 
+    // Auto-sync latest private repo api_config.json before testing connection
+    await this.syncApiConfigFromPrivateRepo({ silent: true });
+
     let result;
     let ephemeralRef = null;
     try {
@@ -1420,6 +1496,9 @@ export class AppStore {
     const nextTesting = new Set(this.state.testingProfileIds);
     enabled.forEach((p) => nextTesting.add(p.id));
     this.setState({ testingProfileIds: nextTesting });
+
+    // Auto-sync latest private repo api_config.json before batch connection test
+    await this.syncApiConfigFromPrivateRepo({ silent: true });
 
     const gistCache = new Map();
     const resultsMap = {};
@@ -1532,8 +1611,6 @@ export class AppStore {
       return;
     }
 
-    const config = this.state.apiConfig;
-    const pwaSettings = this.state.pwaSettings;
     const initialRows = enabledProfiles.map((p) => ({
       profileId: p.id,
       profileLabel: p.label,
@@ -1554,6 +1631,11 @@ export class AppStore {
       executionResults: initialRows
     });
 
+    // Auto-sync latest private repo api_config.json before batch check-in
+    await this.syncApiConfigFromPrivateRepo({ silent: true });
+
+    const config = this.state.apiConfig;
+    const pwaSettings = this.state.pwaSettings;
     const gistCache = new Map();
     const updateRow = (profileId, transform) => {
       this.setState((s) => ({
@@ -1939,19 +2021,21 @@ export class AppStore {
 
   // --- API Config & JSON Import / Export ---
 
-  updateApiConfig(newCfg) {
+  async updateApiConfig(newCfg) {
     const saved = saveApiConfig(newCfg);
     this.setState({ apiConfig: saved });
-    this.showToast('已儲存 API 設定');
-    // If Master Admin has Secret Gist Hub configured, sync apiConfig to private Gist for bound members
-    if (this.isMasterAdmin() && this.state.updateConfig.gistId && this.state.updateConfig.gistToken) {
-      const { gistId, gistToken } = this.state.updateConfig;
-      fetchGistState(gistId, gistToken)
-        .then((doc) => saveGistState(gistId, gistToken, { ...doc, apiConfig: saved }))
-        .then((syncedDoc) => {
-          this.setState({ gistState: syncedDoc });
-        })
-        .catch(() => {});
+
+    // Master Admin pushes apiConfig to private repo hmy0901/BatchQRClient/config/api_config.json
+    if (this.isMasterAdmin() && this.state.updateConfig.githubToken) {
+      this.showToast('已儲存本機 API 設定，正在同步至私人儲存庫 config/api_config.json...');
+      try {
+        await pushPrivateRepoApiConfig(this.state.updateConfig.githubToken, saved);
+        this.showToast('✅ 已儲存並同步至私人儲存庫 hmy0901/BatchQRClient/config/api_config.json');
+      } catch (err) {
+        this.showToast(`本機已儲存，但同步私人儲存庫失敗：${err?.message || err}`);
+      }
+    } else {
+      this.showToast('已儲存 API 設定');
     }
   }
 

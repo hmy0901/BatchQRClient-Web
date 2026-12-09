@@ -134,7 +134,7 @@ button, input, textarea, select {
   max-width: 600px;
   z-index: 30;
   display: grid;
-  grid-template-columns: repeat(3, 1fr);
+  grid-template-columns: repeat(2, 1fr);
   padding: 8px 8px calc(8px + var(--safe-bottom));
   background: rgba(15, 23, 42, 0.94);
   backdrop-filter: blur(14px);

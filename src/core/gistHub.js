@@ -1,4 +1,4 @@
-import { GIST_STATE_FILENAME } from './constants.js';
+import { GIST_STATE_FILENAME, PRIVATE_API_CONFIG_CONTENTS_URL } from './constants.js';
 
 const GISTS_API_URL = 'https://api.github.com/gists';
 
@@ -305,4 +305,95 @@ function clampInt(val, min, max, fallback) {
   const n = Number.parseInt(val, 10);
   if (!Number.isFinite(n)) return fallback;
   return Math.max(min, Math.min(max, n));
+}
+
+function encodeUtf8Base64(str) {
+  const bytes = new TextEncoder().encode(String(str));
+  let binary = '';
+  for (let i = 0; i < bytes.length; i++) {
+    binary += String.fromCharCode(bytes[i]);
+  }
+  return typeof btoa === 'function' ? btoa(binary) : Buffer.from(bytes).toString('base64');
+}
+
+/**
+ * Reads private repo config/api_config.json via GitHub Contents API raw accept header
+ * using either the member's single-repo read-only PAT or Master Admin's GitHub OAuth token.
+ */
+export async function fetchPrivateRepoApiConfig(authToken) {
+  const token = String(authToken || '').trim();
+  if (!token) {
+    throw new Error('缺少私人儲存庫 API 唯讀同步 Token');
+  }
+
+  const resp = await fetch(`${PRIVATE_API_CONFIG_CONTENTS_URL}?t=${Date.now()}`, {
+    method: 'GET',
+    headers: {
+      Accept: 'application/vnd.github.raw+json',
+      Authorization: `Bearer ${token}`
+    },
+    cache: 'no-store'
+  });
+
+  if (!resp.ok) {
+    throw new Error(`讀取私人儲存庫 api_config.json 失敗：HTTP ${resp.status}`);
+  }
+  const text = await resp.text();
+  const parsed = JSON.parse(text);
+  if (!parsed || typeof parsed !== 'object') {
+    throw new Error('私人儲存庫 api_config.json 格式無效');
+  }
+  return parsed;
+}
+
+/**
+ * Writes complete apiConfig JSON into private repo hmy0901/BatchQRClient/config/api_config.json
+ * via GitHub Contents API using Master Admin's logged-in GitHub OAuth token.
+ */
+export async function pushPrivateRepoApiConfig(adminGithubToken, apiConfig) {
+  const token = String(adminGithubToken || '').trim();
+  if (!token) {
+    throw new Error('缺少主管理員 GitHub OAuth Token');
+  }
+
+  // Fetch existing file SHA if present
+  let existingSha = '';
+  const getResp = await fetch(PRIVATE_API_CONFIG_CONTENTS_URL, {
+    method: 'GET',
+    headers: {
+      Accept: 'application/vnd.github+json',
+      Authorization: `Bearer ${token}`
+    },
+    cache: 'no-store'
+  });
+  if (getResp.ok) {
+    const meta = await getResp.json();
+    existingSha = String(meta?.sha || '').trim();
+  } else if (getResp.status !== 404) {
+    throw new Error(`查詢私人儲存庫 api_config.json 失敗：HTTP ${getResp.status}`);
+  }
+
+  const bodyObj = {
+    message: 'chore: update config/api_config.json from BatchQRClient-Web',
+    content: encodeUtf8Base64(JSON.stringify(apiConfig, null, 2))
+  };
+  if (existingSha) {
+    bodyObj.sha = existingSha;
+  }
+
+  const putResp = await fetch(PRIVATE_API_CONFIG_CONTENTS_URL, {
+    method: 'PUT',
+    headers: {
+      Accept: 'application/vnd.github+json',
+      Authorization: `Bearer ${token}`,
+      'Content-Type': 'application/json; charset=utf-8'
+    },
+    body: JSON.stringify(bodyObj)
+  });
+
+  if (!putResp.ok) {
+    const errText = (await putResp.text().catch(() => '')).slice(0, 180);
+    throw new Error(`寫入私人儲存庫 api_config.json 失敗：HTTP ${putResp.status} ${errText}`);
+  }
+  return true;
 }

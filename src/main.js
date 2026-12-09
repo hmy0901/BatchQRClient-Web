@@ -499,7 +499,7 @@ function renderApp(state) {
   }
   shell.appendChild(mainEl);
 
-  // Bottom Navigation (only when unlocked)
+  // Bottom Navigation (only when unlocked: Scan + Profiles; Settings is in top-right gear icon)
   if (unlocked) {
     shell.appendChild(
       el(
@@ -522,15 +522,6 @@ function renderApp(state) {
           },
           el('span', { style: { fontSize: '18px' } }, '👥'),
           el('span', {}, `設定檔 (${state.profiles.length})`)
-        ),
-        el(
-          'button',
-          {
-            className: `nav-item ${state.activeTab === 'settings' ? 'active' : ''}`,
-            onClick: () => store.setActiveTab('settings')
-          },
-          el('span', { style: { fontSize: '18px' } }, '⚙️'),
-          el('span', {}, '設定')
         )
       )
     );

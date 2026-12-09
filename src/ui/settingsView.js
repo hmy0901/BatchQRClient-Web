@@ -282,7 +282,7 @@ function buildCorsProxyCard(store, state) {
 function buildAppUpdateCard(store, state) {
   const codeInput = el('input', {
     className: 'input mono small',
-    placeholder: '貼上 BQRU|... / BQRS|... / BQRA|... 代碼'
+    placeholder: '貼上 BQRS|... 或 BQRA|... 授權碼'
   });
 
   return el(
@@ -291,24 +291,16 @@ function buildAppUpdateCard(store, state) {
     el(
       'div',
       { className: 'row-between' },
-      el('h3', { className: 'card-title' }, '⬆️ 版本與授權碼驗證'),
+      el('h3', { className: 'card-title' }, '🔄 快取與授權碼兌換'),
       el(
         'span',
         { className: 'badge badge-primary' },
-        `PWA v${APP_VERSION}${isRunningStandalonePwa() ? ' · 主畫面模式' : ''}`
+        `Web v${APP_VERSION}${isRunningStandalonePwa() ? ' · 主畫面模式' : ''}`
       )
     ),
     el(
       'div',
       { className: 'grid-2' },
-      el(
-        'button',
-        {
-          className: 'btn btn-tonal btn-sm',
-          onClick: () => store.checkForReleaseUpdates()
-        },
-        '檢查 Release 版本'
-      ),
       el(
         'button',
         {
@@ -322,21 +314,21 @@ function buildAppUpdateCard(store, state) {
           }
         },
         '↻ 重新整理快取'
-      )
-    ),
-    el(
-      'button',
-      {
-        className: 'btn btn-tonal btn-full',
-        onClick: () =>
-          openInlineQrScannerModal({
-            title: '掃描臨時更新授權碼 (BQRU)',
-            placeholder: '貼上 BQRU|<grantId>|<gistId>|<gistToken>',
-            onCodeDetected: (raw) => store.dispatchBqrOrSpecialCode(raw),
-            onToast: (m) => store.showToast(m)
-          })
-      },
-      '📷 掃描臨時更新授權 QR 碼 (BQRU)'
+      ),
+      state.hasApiReadOnlyToken || store.isMasterAdmin()
+        ? el(
+            'button',
+            {
+              className: 'btn btn-tonal btn-sm',
+              onClick: () => store.syncApiConfigFromPrivateRepo({ silent: false })
+            },
+            '☁️ 同步私人 API 規格'
+          )
+        : el(
+            'div',
+            { className: 'small muted', style: { display: 'flex', alignItems: 'center', justifyContent: 'center' } },
+            '尚未取得 API 唯讀 Token'
+          )
     ),
     el(
       'div',
@@ -351,10 +343,10 @@ function buildAppUpdateCard(store, state) {
             if (!val) return;
             const ok = await store.dispatchBqrOrSpecialCode(val);
             if (ok) codeInput.value = '';
-            else store.showToast('非有效的 BQR* 授權碼格式');
+            else store.showToast('非有效的 BQRS / BQRA 授權碼格式');
           }
         },
-        '兌換'
+        '兌換授權碼'
       )
     )
   );
@@ -363,7 +355,6 @@ function buildAppUpdateCard(store, state) {
 function buildSubAdminIssuerCard(store, state) {
   const cred = state.subAdminCredential;
   const rule = state.subAdminRemoteRule;
-  const canIssue = Boolean(rule && rule.active && rule.canIssueUpdate && rule.usedToday < rule.dailyQuota);
 
   return el(
     'div',
@@ -379,7 +370,7 @@ function buildSubAdminIssuerCard(store, state) {
           disabled: state.isSubAdminSyncing,
           onClick: () => store.syncSubAdminRule(false)
         },
-        state.isSubAdminSyncing ? '同步中...' : '↻ 同步配額'
+        state.isSubAdminSyncing ? '同步中...' : '↻ 同步狀態'
       )
     ),
     el('div', { className: 'small' }, `副管理員帳號：${cred.email}`),
@@ -387,23 +378,13 @@ function buildSubAdminIssuerCard(store, state) {
       ? el(
           'div',
           { className: `info-box ${rule.active ? 'primary' : 'danger'} small` },
-          el('div', {}, `狀態：${rule.active ? '啟用中' : '已遭主管理員暫停'} · 更新碼發放：${rule.canIssueUpdate ? '允許' : '未開啟'}`),
-          el('div', {}, `今日配額：${rule.usedToday} / ${rule.dailyQuota} 張 · 單張 ${rule.codeTtlSeconds} 秒 / 上限 ${rule.codeMaxUses} 人`)
+          el('div', {}, `狀態：${rule.active ? '啟用中' : '已遭主管理員暫停'}`)
         )
-      : el('div', { className: 'small muted' }, '尚未同步遠端規則或已被移除，請點擊右上角「同步配額」。'),
-    el(
-      'button',
-      {
-        className: 'btn btn-primary btn-full',
-        disabled: !canIssue || state.isIssuingTempQr,
-        onClick: () => store.issueSubAdminUpdateGrant()
-      },
-      state.isIssuingTempQr ? '正在產生 BQRU...' : '🎫 發放臨時更新授權碼 (BQRU)'
-    ),
+      : el('div', { className: 'small muted' }, '尚未同步遠端規則或已被移除，請點擊右上角「同步狀態」。'),
     el(
       'div',
       { className: 'small muted' },
-      '提示：於「掃碼執行」頁掃描組員的 BQR1 請求碼即可核准並簽發 BQR2A 憑證（自動附帶中樞連線）。'
+      '提示：於「掃碼執行」頁掃描組員的 BQR1 請求碼即可核准並簽發 BQR2A 憑證（自動附帶中樞與 API 唯讀同步 Token）。'
     )
   );
 }
@@ -492,19 +473,11 @@ function buildMasterGistHubCard(store, state) {
     placeholder: '留空將自動建立新的 Secret Gist，或貼上既有 Gist ID',
     value: cfg.gistId || ''
   });
-  const secInput = el('input', {
-    className: 'input',
-    type: 'number',
-    min: 5,
-    max: 86400,
-    value: String(cfg.tempGrantValidSeconds)
-  });
-  const usesInput = el('input', {
-    className: 'input',
-    type: 'number',
-    min: 1,
-    max: 100,
-    value: String(cfg.tempGrantMaxUses)
+  const apiRoTokenInput = el('input', {
+    className: 'input mono small',
+    type: 'password',
+    placeholder: 'github_pat_...（僅具 hmy0901/BatchQRClient Contents: Read-only 權限）',
+    value: cfg.apiReadOnlyToken || ''
   });
 
   return el(
@@ -513,7 +486,7 @@ function buildMasterGistHubCard(store, state) {
     el(
       'div',
       { className: 'row-between' },
-      el('h3', { className: 'card-title' }, '☁️ Secret Gist 狀態中樞'),
+      el('h3', { className: 'card-title' }, '☁️ Secret Gist 狀態中樞與 API 唯讀下發'),
       el(
         'span',
         { className: `badge ${cfg.gistId && cfg.gistToken ? 'badge-success' : 'badge-warning'}` },
@@ -545,41 +518,29 @@ function buildMasterGistHubCard(store, state) {
       )
     ),
     el('div', { className: 'divider' }),
-    el('strong', { className: 'small' }, '發放主管理員臨時更新授權碼 (BQRU)'),
     el(
       'div',
-      { className: 'grid-2' },
-      el('div', { className: 'field' }, el('label', {}, '有效秒數'), secInput),
-      el('div', { className: 'field' }, el('label', {}, '最大人數'), usesInput)
+      { className: 'row-between' },
+      el('strong', { className: 'small' }, '🔐 API 唯讀同步 Token（Single-Repo Read-only PAT）'),
+      el(
+        'span',
+        { className: `badge ${cfg.apiReadOnlyToken ? 'badge-success' : 'badge-muted'}` },
+        cfg.apiReadOnlyToken ? '已設定' : '未設定'
+      )
     ),
     el(
       'div',
-      { className: 'grid-2' },
-      el(
-        'button',
-        {
-          className: 'btn btn-outline',
-          onClick: () =>
-            store.saveDefaultAdminUpdateParams(
-              Number.parseInt(secInput.value, 10) || 30,
-              Number.parseInt(usesInput.value, 10) || 3
-            )
-        },
-        '儲存預設值'
-      ),
-      el(
-        'button',
-        {
-          className: 'btn btn-primary',
-          disabled: state.isIssuingTempQr || !cfg.gistId || !cfg.gistToken,
-          onClick: () =>
-            store.issueMasterGistUpdateGrant(
-              Number.parseInt(secInput.value, 10) || 30,
-              Number.parseInt(usesInput.value, 10) || 3
-            )
-        },
-        state.isIssuingTempQr ? '產生中...' : '產生 BQRU QR 碼'
-      )
+      { className: 'small muted' },
+      '僅存於主管理員本機 localStorage，產生 BQR2 / BQR2A / BQRS 時會自動夾帶下發給核准裝置，使其可從私人儲存庫 hmy0901/BatchQRClient 讀取 config/api_config.json。'
+    ),
+    apiRoTokenInput,
+    el(
+      'button',
+      {
+        className: 'btn btn-primary btn-full',
+        onClick: () => store.saveMasterApiReadOnlyToken(apiRoTokenInput.value)
+      },
+      '儲存 API 唯讀同步 Token'
     )
   );
 }
@@ -624,7 +585,6 @@ function buildMasterSubAdminAssignCard(store, state) {
 function buildMasterMonitoringPanel(store, state) {
   const doc = state.gistState;
   const subs = Object.values(doc?.subAdmins || {});
-  const grants = Object.values(doc?.grants || {}).sort((a, b) => (b.createdAt || 0) - (a.createdAt || 0));
 
   const card = el(
     'div',
@@ -632,7 +592,7 @@ function buildMasterMonitoringPanel(store, state) {
     el(
       'div',
       { className: 'row-between' },
-      el('h3', { className: 'card-title' }, '📊 主管理員監控面板'),
+      el('h3', { className: 'card-title' }, '📊 副管理員監控面板'),
       el(
         'button',
         {
@@ -659,7 +619,7 @@ function buildMasterMonitoringPanel(store, state) {
     el(
       'div',
       { className: 'info-box small' },
-      `最新同步版號：${doc.latestVersion || '(無)'} · 副管理員 ${subs.length} 位 · 更新碼 ${grants.length} 筆 · 雲端分享 ${Object.keys(doc.accountShares || {}).length} 筆`
+      `副管理員 ${subs.length} 位 · 雲端分享 ${Object.keys(doc.accountShares || {}).length} 筆`
     )
   );
 
@@ -682,7 +642,7 @@ function buildMasterMonitoringPanel(store, state) {
           el(
             'div',
             { className: 'small muted' },
-            `今日配額 ${rec.usedToday}/${rec.dailyQuota} · ${rec.codeTtlSeconds}秒 / 上限${rec.codeMaxUses}人 · ${rec.canIssueUpdate ? '可發更新碼' : '僅核准綁定'}`
+            `今日配額 ${rec.usedToday}/${rec.dailyQuota} · ${rec.codeTtlSeconds}秒 / 上限${rec.codeMaxUses}人`
           ),
           el(
             'div',
@@ -694,14 +654,6 @@ function buildMasterMonitoringPanel(store, state) {
                 onClick: () => store.updateSubAdminRule({ ...rec, active: !rec.active })
               },
               rec.active ? '停權' : '恢復'
-            ),
-            el(
-              'button',
-              {
-                className: 'btn btn-outline btn-sm',
-                onClick: () => store.updateSubAdminRule({ ...rec, canIssueUpdate: !rec.canIssueUpdate })
-              },
-              rec.canIssueUpdate ? '關更新權' : '開更新權'
             ),
             el(
               'button',
@@ -733,97 +685,6 @@ function buildMasterMonitoringPanel(store, state) {
                   })
               },
               '移除'
-            )
-          )
-        )
-      );
-    }
-  }
-
-  card.appendChild(el('div', { className: 'divider' }));
-
-  // Issued Grants section with single delete + one-click batch cleanup
-  card.appendChild(
-    el(
-      'div',
-      { className: 'row-between' },
-      el('strong', { className: 'small' }, `已發出臨時更新碼 BQRU (${grants.length})`),
-      el(
-        'button',
-        {
-          className: 'btn btn-danger-outline btn-sm',
-          disabled: grants.length === 0 || state.isGistSyncing,
-          onClick: () =>
-            openConfirmModal({
-              title: '一鍵清理已過期／停用紀錄',
-              message: '確定要批次刪除所有「已過期」或「已停用」的臨時更新碼紀錄嗎？（仍在有效期內的授權碼將保留）',
-              confirmLabel: '確認清理',
-              danger: true,
-              onConfirm: () => store.cleanupExpiredAndRevokedGrants()
-            })
-        },
-        '🧹 一鍵清理過期／停用'
-      )
-    )
-  );
-
-  if (grants.length === 0) {
-    card.appendChild(el('div', { className: 'small muted' }, '目前尚無發出的更新授權碼紀錄'));
-  } else {
-    const now = Date.now();
-    for (const grant of grants.slice(0, 30)) {
-      const expired = grant.exp > 0 && now > grant.exp;
-      const badge = grant.revoked
-        ? ['已停用', 'badge-danger']
-        : expired
-          ? ['已過期', 'badge-muted']
-          : ['有效中', 'badge-success'];
-
-      card.appendChild(
-        el(
-          'div',
-          { className: 'list-item' },
-          el(
-            'div',
-            { className: 'row-between' },
-            el('span', { className: 'mono small', style: { fontWeight: '700' } }, `${grant.grantId} · ${grant.version || 'latest'}`),
-            el('span', { className: `badge ${badge[1]}` }, badge[0])
-          ),
-          el(
-            'div',
-            { className: 'small muted' },
-            `發放者：${grant.issuedBy} · 到期：${formatTimestamp(grant.exp)} · 已用 ${grant.scannedEmails.length}/${grant.maxUses}`
-          ),
-          grant.scannedEmails.length > 0
-            ? el('div', { className: 'small mono muted' }, `領取名單：${grant.scannedEmails.join(', ')}`)
-            : null,
-          el(
-            'div',
-            { className: 'row', style: { justifyContent: 'flex-end' } },
-            !grant.revoked && !expired
-              ? el(
-                  'button',
-                  {
-                    className: 'btn btn-danger btn-sm',
-                    onClick: () => store.revokeGistGrant(grant.grantId)
-                  },
-                  '停用'
-                )
-              : null,
-            el(
-              'button',
-              {
-                className: 'btn btn-danger-outline btn-sm',
-                onClick: () =>
-                  openConfirmModal({
-                    title: '刪除更新碼紀錄',
-                    message: `確定要從 Secret Gist 徹底刪除更新碼 ${grant.grantId} 嗎？`,
-                    confirmLabel: '刪除',
-                    danger: true,
-                    onConfirm: () => store.deleteGistGrant(grant.grantId)
-                  })
-              },
-              '刪除'
             )
           )
         )

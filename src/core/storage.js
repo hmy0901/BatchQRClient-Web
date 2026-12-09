@@ -21,6 +21,7 @@ const LS_KEYS = {
   PWA_SETTINGS: 'bqr_pwa_settings_json',
   SUBADMIN_CRED: 'bqr_subadmin_cred_json',
   SYNCED_HUB: 'bqr_synced_gist_hub_json',
+  API_READONLY_TOKEN: 'bqr_api_readonly_token',
   MY_SHARE_IDS: 'bqr_my_share_ids_json'
 };
 
@@ -369,6 +370,22 @@ export function saveSyncedGistHub(gistId, gistToken) {
   if (cleanId && cleanToken) {
     lsSet(LS_KEYS.SYNCED_HUB, JSON.stringify({ gistId: cleanId, gistToken: cleanToken }));
   }
+}
+
+// --- Single-Repo Read-Only API Sync Token (received via BQR2/BQR2A/BQRS or set by Master Admin) ---
+
+export function loadApiReadOnlyToken() {
+  return (lsGet(LS_KEYS.API_READONLY_TOKEN) || '').trim();
+}
+
+export function saveApiReadOnlyToken(token) {
+  const clean = String(token || '').trim();
+  if (clean) {
+    lsSet(LS_KEYS.API_READONLY_TOKEN, clean);
+  } else {
+    lsRemove(LS_KEYS.API_READONLY_TOKEN);
+  }
+  return clean;
 }
 
 // --- My Issued Share IDs ---

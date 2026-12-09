@@ -40,7 +40,22 @@ test('BQR1 / BQR2 / BQR2A binding handshake matches Android v1.2.2 signatures', 
   // Tampered BQR1 must fail
   assert.equal(await parseBindingRequest(bqr1.slice(0, -1) + '0'), null);
 
-  // Master approval BQR2 with embedded Secret Gist Hub
+  // Master approval BQR2 with embedded Secret Gist Hub + API Read-Only Token (7-part)
+  const bqr2WithApi = await createBindingApprovalCode({
+    email: parsedReq.email,
+    deviceId: parsedReq.deviceId,
+    isSubAdminApprover: false,
+    gistId: 'gist123456',
+    gistToken: 'ghp_testgisttoken',
+    apiReadOnlyToken: 'github_pat_readonly_api'
+  });
+  assert.equal(bqr2WithApi.split('|').length, 7);
+  const verified2WithApi = await verifyBindingApprovalCode(bqr2WithApi, deviceId, email);
+  assert.equal(verified2WithApi.embeddedGistId, 'gist123456');
+  assert.equal(verified2WithApi.embeddedGistToken, 'ghp_testgisttoken');
+  assert.equal(verified2WithApi.embeddedApiReadOnlyToken, 'github_pat_readonly_api');
+
+  // Legacy 6-part BQR2 backward compatibility
   const bqr2 = await createBindingApprovalCode({
     email: parsedReq.email,
     deviceId: parsedReq.deviceId,
@@ -53,8 +68,9 @@ test('BQR1 / BQR2 / BQR2A binding handshake matches Android v1.2.2 signatures', 
   assert.equal(verified2.email, 'member.test@gmail.com');
   assert.equal(verified2.embeddedGistId, 'gist123456');
   assert.equal(verified2.embeddedGistToken, 'ghp_testgisttoken');
+  assert.equal(verified2.embeddedApiReadOnlyToken, '');
 
-  // Sub-admin approval BQR2A
+  // Sub-admin approval BQR2A (7-part with API token & 4-part legacy)
   const bqr2a = await createBindingApprovalCode({
     email: parsedReq.email,
     deviceId: parsedReq.deviceId,
@@ -63,6 +79,7 @@ test('BQR1 / BQR2 / BQR2A binding handshake matches Android v1.2.2 signatures', 
   assert.ok(bqr2a.startsWith('BQR2A|'));
   const verified2a = await verifyBindingApprovalCode(bqr2a, deviceId, email);
   assert.equal(verified2a.email, 'member.test@gmail.com');
+  assert.equal(verified2a.embeddedApiReadOnlyToken, '');
 
   // Wrong deviceId must throw
   await assert.rejects(() => verifyBindingApprovalCode(bqr2, 'wrong_device', email));
@@ -84,7 +101,16 @@ test('BQRA (designated & ANY), BQRS, and BQRU protocols round-trip cleanly', asy
 
   const bqrs = await createGistHubSyncCode('gist_abc', 'tok_xyz');
   const parsedBqrs = await parseGistHubSyncCode(bqrs);
-  assert.deepEqual(parsedBqrs, { gistId: 'gist_abc', gistToken: 'tok_xyz' });
+  assert.deepEqual(parsedBqrs, { gistId: 'gist_abc', gistToken: 'tok_xyz', apiReadOnlyToken: '' });
+
+  const bqrsWithApi = await createGistHubSyncCode('gist_abc', 'tok_xyz', 'github_pat_ro_123');
+  assert.equal(bqrsWithApi.split('|').length, 5);
+  const parsedBqrsWithApi = await parseGistHubSyncCode(bqrsWithApi);
+  assert.deepEqual(parsedBqrsWithApi, {
+    gistId: 'gist_abc',
+    gistToken: 'tok_xyz',
+    apiReadOnlyToken: 'github_pat_ro_123'
+  });
 
   const bqru = createGistUpdateCode('GRNT8888', 'gist_abc', 'tok_xyz');
   const parsedBqru = parseGistUpdateCode(bqru);

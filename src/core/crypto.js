@@ -144,15 +144,21 @@ export async function createBindingApprovalCode({
   deviceId,
   isSubAdminApprover = false,
   gistId = '',
-  gistToken = ''
+  gistToken = '',
+  apiReadOnlyToken = ''
 }) {
   const normEmail = email.trim().toLowerCase();
   const cleanDev = deviceId.trim();
   const fullReqSig = await computeRequestSignature(normEmail, cleanDev);
   const approveSig16 = (await computeApprovalSignature(normEmail, cleanDev, fullReqSig)).slice(0, 16);
   const prefix = isSubAdminApprover ? 'BQR2A' : 'BQR2';
-  const cleanGistId = gistId.trim();
-  const cleanGistToken = gistToken.trim();
+  const cleanGistId = String(gistId || '').trim();
+  const cleanGistToken = String(gistToken || '').trim();
+  const cleanApiToken = String(apiReadOnlyToken || '').trim();
+
+  if (cleanApiToken) {
+    return `${prefix}|${normEmail}|${cleanDev}|${approveSig16}|${cleanGistId}|${cleanGistToken}|${cleanApiToken}`;
+  }
   if (cleanGistId && cleanGistToken) {
     return `${prefix}|${normEmail}|${cleanDev}|${approveSig16}|${cleanGistId}|${cleanGistToken}`;
   }
@@ -167,18 +173,22 @@ export async function verifyBindingApprovalCode(raw, localDeviceId, expectedEmai
   let sig = '';
   let embeddedGistId = '';
   let embeddedGistToken = '';
+  let embeddedApiReadOnlyToken = '';
 
   if (trimmed.startsWith('BQR2|') || trimmed.startsWith('BQR2A|')) {
     const parts = trimmed.split('|');
-    if (parts.length !== 4 && parts.length !== 6) {
+    if (parts.length !== 4 && parts.length !== 6 && parts.length !== 7) {
       throw new Error('非有效的核准 QR 碼格式');
     }
     email = parts[1].trim().toLowerCase();
     deviceId = parts[2].trim();
     sig = parts[3].trim();
-    if (parts.length === 6) {
+    if (parts.length >= 6) {
       embeddedGistId = parts[4].trim();
       embeddedGistToken = parts[5].trim();
+    }
+    if (parts.length === 7) {
+      embeddedApiReadOnlyToken = parts[6].trim();
     }
   } else if (trimmed.startsWith('{')) {
     let obj;
@@ -212,7 +222,14 @@ export async function verifyBindingApprovalCode(raw, localDeviceId, expectedEmai
     throw new Error('核准憑證簽章驗證失敗');
   }
 
-  return { email, deviceId, sig, embeddedGistId, embeddedGistToken };
+  return {
+    email,
+    deviceId,
+    sig,
+    embeddedGistId,
+    embeddedGistToken,
+    embeddedApiReadOnlyToken
+  };
 }
 
 export async function verifyStoredBinding(boundEmail, boundSig, deviceId) {
@@ -262,10 +279,14 @@ export async function parseSubAdminAssignCode(raw) {
   return { email, gistId, gistToken, sig, claimId: '', isAnyClaim: false };
 }
 
-export async function createGistHubSyncCode(gistId, gistToken) {
-  const id = gistId.trim();
-  const token = gistToken.trim();
+export async function createGistHubSyncCode(gistId, gistToken, apiReadOnlyToken = '') {
+  const id = String(gistId || '').trim();
+  const token = String(gistToken || '').trim();
+  const apiToken = String(apiReadOnlyToken || '').trim();
   const sig = await computeGistHubSyncSignature(id, token);
+  if (apiToken) {
+    return `BQRS|${id}|${token}|${sig}|${apiToken}`;
+  }
   return `BQRS|${id}|${token}|${sig}`;
 }
 
@@ -273,14 +294,15 @@ export async function parseGistHubSyncCode(raw) {
   const trimmed = String(raw || '').trim();
   if (!trimmed.startsWith('BQRS|')) return null;
   const parts = trimmed.split('|');
-  if (parts.length !== 4) return null;
+  if (parts.length !== 4 && parts.length !== 5) return null;
   const gistId = parts[1].trim();
   const gistToken = parts[2].trim();
   const sig = parts[3].trim();
+  const apiReadOnlyToken = parts.length === 5 ? parts[4].trim() : '';
   if (!gistId || !gistToken || sig.length < 16) return null;
   const expected = await computeGistHubSyncSignature(gistId, gistToken);
   if (sig.toLowerCase() !== expected.toLowerCase()) return null;
-  return { gistId, gistToken };
+  return { gistId, gistToken, apiReadOnlyToken };
 }
 
 export function createGistUpdateCode(grantId, gistId, gistToken) {
