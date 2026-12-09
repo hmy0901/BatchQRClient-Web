@@ -1,0 +1,27 @@
+{
+  "id": "/BatchQRClient-Web/",
+  "name": "BatchQRClient Web",
+  "short_name": "BatchQR",
+  "description": "跨平台多帳號批次 QR 掃碼打卡與純雲端受控憑證分享 PWA（支援 Android / iOS 加入主畫面）",
+  "start_url": "/BatchQRClient-Web/",
+  "scope": "/BatchQRClient-Web/",
+  "display": "standalone",
+  "orientation": "portrait",
+  "background_color": "#0F172A",
+  "theme_color": "#0F172A",
+  "categories": ["utilities", "productivity"],
+  "icons": [
+    {
+      "src": "./icons/icon-192.png",
+      "sizes": "192x192",
+      "type": "image/png",
+      "purpose": "any maskable"
+    },
+    {
+      "src": "./icons/icon-512.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "any maskable"
+    }
+  ]
+}
