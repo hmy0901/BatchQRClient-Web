@@ -1,0 +1,15 @@
+node_modules/
+dist/
+.env
+.env.*
+*.local
+*.jks
+*.keystore
+*.apk
+*.idsig
+*.har
+*.pcap
+*.pcapng
+.DS_Store
+Thumbs.db
+.wrangler/
